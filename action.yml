@@ -1,0 +1,89 @@
+name: 'Syzygy Exosuit & Smart Helmet Human-Safety Validator'
+description: 'Zero-dependency Apache-2.0 Open-Physics CLI validating tactical exosuit & smart helmet safety passports (syzygy.praetorian.safety-passport.v1) across 36 deterministic human-safety rules (EXO-001..EXO-036) with OASIS SARIF 2.1.0 output.'
+author: 'Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  passport:
+    description: 'Path to the syzygy.praetorian.safety-passport.v1 JSON file to validate'
+    required: true
+  strict:
+    description: 'Treat advisory warnings as exit-code-1 failures ("true" or "false")'
+    required: false
+    default: 'false'
+  sarif-output:
+    description: 'Output file path for OASIS SARIF 2.1.0 report'
+    required: false
+    default: 'syzygy-exo-safety-audit.sarif'
+  json-output:
+    description: 'Output file path for full JSON verification report'
+    required: false
+    default: 'syzygy-exo-safety-audit-report.json'
+
+outputs:
+  verdict:
+    description: 'Verification verdict (CERTIFIED_SAFE, ADVISORY_WARNINGS, or REJECTED_UNSAFE_OR_NONCOMPLIANT)'
+    value: ${{ steps.exo_safety_audit.outputs.verdict }}
+  score-pct:
+    description: 'Verification score percentage (0-100)'
+    value: ${{ steps.exo_safety_audit.outputs.score_pct }}
+  passed-count:
+    description: 'Number of passed rules out of 36'
+    value: ${{ steps.exo_safety_audit.outputs.passed_count }}
+  failed-count:
+    description: 'Number of failed rules'
+    value: ${{ steps.exo_safety_audit.outputs.failed_count }}
+  warning-count:
+    description: 'Number of advisory warning rules'
+    value: ${{ steps.exo_safety_audit.outputs.warning_count }}
+  sarif-path:
+    description: 'Path to the generated SARIF 2.1.0 report file'
+    value: ${{ steps.exo_safety_audit.outputs.sarif_path }}
+  json-path:
+    description: 'Path to the generated JSON verification report file'
+    value: ${{ steps.exo_safety_audit.outputs.json_path }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Syzygy Exosuit & Smart Helmet Human-Safety Validator
+      id: exo_safety_audit
+      shell: bash
+      env:
+        INPUT_PASSPORT: ${{ inputs.passport }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_SARIF: ${{ inputs.sarif-output }}
+        INPUT_JSON: ${{ inputs.json-output }}
+        CLI_BIN: ${{ github.action_path }}/bin/syzygy-exo-safety-audit.mjs
+      run: |
+        set -euo pipefail
+        STRICT_ARGS=()
+        if [ "$INPUT_STRICT" = "true" ]; then
+          STRICT_ARGS+=(--strict)
+        fi
+
+        VERIFY_EXIT=0
+        node "$CLI_BIN" verify "$INPUT_PASSPORT" --json -o "$INPUT_JSON" "${STRICT_ARGS[@]}" || VERIFY_EXIT=$?
+        node "$CLI_BIN" sarif "$INPUT_PASSPORT" -o "$INPUT_SARIF" "${STRICT_ARGS[@]}" || true
+
+        node -e '
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+          const out = [
+            `verdict=${report.verdict}`,
+            `score_pct=${report.scorePct}`,
+            `passed_count=${report.passedCount}`,
+            `failed_count=${report.failedCount}`,
+            `warning_count=${report.warningCount}`,
+            `sarif_path=${process.argv[2]}`,
+            `json_path=${process.argv[1]}`,
+          ].join("\n") + "\n";
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
+        ' "$INPUT_JSON" "$INPUT_SARIF"
+
+        if [ "$VERIFY_EXIT" -ne 0 ]; then
+          echo "Exosuit human-safety audit failed with exit code $VERIFY_EXIT."
+          exit "$VERIFY_EXIT"
+        fi

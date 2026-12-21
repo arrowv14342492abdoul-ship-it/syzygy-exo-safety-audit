@@ -1,0 +1,64 @@
+{
+  "name": "@syzygy-pqc/exo-safety-audit",
+  "version": "1.0.0",
+  "description": "Zero-dependency, Free Apache-2.0 Open-Physics Tactical Exosuit & Smart Helmet Human-Safety Validator CLI: 36 deterministic rules (EXO-001..EXO-036) across USAARL 2025-30 cervical loads, ACH CO/PD 05-04 blunt impact, NIJ 0101.07 & VPAM ballistics, primary blast TBI, QDD limp-home biomechanics, Natick thermal physiology, passive RF/SiC optics, Dual-PQC v2, and standalone governance with OASIS SARIF 2.1.0 output.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)",
+  "homepage": "https://github.com/arrowv14342492abdoul-ship-it/syzygy-exo-safety-audit#readme",
+  "bugs": {
+    "url": "https://github.com/arrowv14342492abdoul-ship-it/syzygy-exo-safety-audit/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arrowv14342492abdoul-ship-it/syzygy-exo-safety-audit.git"
+  },
+  "bin": {
+    "syzygy-exo-safety-audit": "bin/syzygy-exo-safety-audit.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "exosuit",
+    "exoskeleton",
+    "smart-helmet",
+    "human-safety",
+    "biomechanics",
+    "usaarl-2025-30",
+    "nij-0101-07",
+    "vpam",
+    "stanag-2920",
+    "thermal-physiology",
+    "blast-tbi",
+    "pqc",
+    "post-quantum",
+    "ml-dsa-87",
+    "slh-dsa-256s",
+    "fips-204",
+    "fips-205",
+    "cheri",
+    "sarif",
+    "zero-dependency"
+  ],
+  "scripts": {
+    "test": "node --test test/exoSafetyAudit.test.mjs",
+    "selftest": "node bin/syzygy-exo-safety-audit.mjs selftest"
+  },
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,60 @@
+name: CI — Syzygy Exosuit & Smart Helmet Human-Safety Validator
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node.js ${{ matrix.node-version }} Test & Self-Test
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20', '22']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Verify zero runtime dependencies
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length !== 0) {
+              console.error("Unexpected runtime dependencies:", deps);
+              process.exit(1);
+            }
+            console.log("Zero runtime dependencies verified.");
+          '
+
+      - name: Run zero-dependency Node.js test suite
+        run: node --test test/exoSafetyAudit.test.mjs
+
+      - name: Run CLI end-to-end self-test
+        run: node bin/syzygy-exo-safety-audit.mjs selftest
+
+      - name: Verify Tier 1/2/3 example generation, verification & SARIF 2.1.0 output
+        run: |
+          node bin/syzygy-exo-safety-audit.mjs example TIER_1_SHADOW -o /tmp/t1-shadow.json
+          node bin/syzygy-exo-safety-audit.mjs verify /tmp/t1-shadow.json --strict
+          node bin/syzygy-exo-safety-audit.mjs example TIER_2_ASSAULT --jurisdiction US -o /tmp/t2-assault.json
+          node bin/syzygy-exo-safety-audit.mjs verify /tmp/t2-assault.json --json --strict > /dev/null
+          node bin/syzygy-exo-safety-audit.mjs example TIER_3_BREACH -o /tmp/t3-breach.json
+          node bin/syzygy-exo-safety-audit.mjs sarif /tmp/t3-breach.json -o /tmp/t3-breach.sarif --strict
+          node bin/syzygy-exo-safety-audit.mjs rules --json > /dev/null
+          node bin/syzygy-exo-safety-audit.mjs version
