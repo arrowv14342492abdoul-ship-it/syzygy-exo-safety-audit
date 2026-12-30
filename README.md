@@ -1,5 +1,12 @@
 # `@syzygy-pqc/exo-safety-audit`
 
+<!-- SYZYGY_W87_BADGES_START -->
+[![npm version](https://img.shields.io/npm/v/%40syzygy-pqc%2Fexo-safety-audit?color=06b6d4&label=npm)](https://www.npmjs.com/package/@syzygy-pqc/exo-safety-audit)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-10b981.svg)](./LICENSE)
+[![Node.js >=22](https://img.shields.io/badge/node-%3E%3D22-3b82f6.svg)](https://nodejs.org)
+[![Commercial Pro & x402](https://img.shields.io/badge/SYZYGY%20Pro%20%26%20x402-syzygy--pqc.eu-8b5cf6.svg)](https://syzygy-pqc.eu/?dealroom=commercial&pkg=exo-safety-audit&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo)
+<!-- SYZYGY_W87_BADGES_END -->
+
 **Zero-Dependency, Free Apache-2.0 Open-Physics Tactical Exosuit & Smart Helmet Human-Safety Validator CLI — 36 Deterministic Human-Safety Rules (`EXO-001`–`EXO-036`) for `syzygy.praetorian.safety-passport.v1`, Dual-PQC v2 Attestation Verification, and OASIS SARIF 2.1.0 Reporting.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
@@ -223,3 +230,21 @@ jobs:
 Licensed under the [Apache License 2.0](./LICENSE).
 
 Copyright 2026 **Syzygy Holdings B.V. (Standalone EU Entity)** & **Syzygy Defense, Inc. (Standalone US Entity)**.
+
+<!-- SYZYGY_W87_PLG_START -->
+---
+
+## Commercial Pro, Enterprise Fleet & Autonomous `x402` API
+
+This CLI is **€0 Forever (Apache-2.0)** for local and CI/CD verification. Need continuous multi-cluster automation, offline FIPS 204 ML-DSA-87 compliance certificates (`.syzygy-lic.json`), or pay-per-call AI agent verification?
+
+| Tier | Deployment & Capabilities | Pricing | Action |
+| :--- | :--- | :--- | :--- |
+| **Apache-2.0 Open-Core** | Local CLI, GitHub Actions, SARIF / CycloneDX CBOM | **€0 Forever** | `yarn add @syzygy-pqc/exo-safety-audit` |
+| **Pro Starter (Self-Serve Card / SEPA)** | 14-day business-email trial or instant `.syzygy-lic.json` ML-DSA-87 license (`--license`) | **From €349/mo** | [Start Pro / 14d Trial](https://syzygy-pqc.eu/?dealroom=commercial&pkg=exo-safety-audit&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |
+| **Enterprise Suite (`SYZ-SUPPLY-OS Robotics Safety`)** | Multi-cluster SLA, DORA Art. 28 exit escrow, PEPPOL BIS 3.0 PO / SEPA Instant (-1% rebate) | **Fixed-Firm Commercial** | [Commercial Deal-Room](https://syzygy-pqc.eu/?dealroom=commercial&pkg=exo-safety-audit&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |
+| **Autonomous `x402` v2 API** | Pay-per-call Base Mainnet EURC/USDC or prepaid credits (`POST /api/x402/invoke/dual-pqc-sign`) | **Micro-metered** | [`dual-pqc-sign`](https://syzygy-pqc.eu/api/x402/invoke/dual-pqc-sign) |
+
+- **Offline License Verification:** Pass `--license ./org.syzygy-lic.json` (or `SYZYGY_LICENSE`) for offline FIPS 204 ML-DSA-87 attestation badges in CI logs.
+- **Sovereign Portal & Security Contact:** [https://syzygy-pqc.eu](https://syzygy-pqc.eu/?dealroom=commercial) · `security@syzygy-pqc.eu` · Maintained by **Syzygy Holdings B.V.** (Netherlands · Standalone EU Entity).
+<!-- SYZYGY_W87_PLG_END -->
