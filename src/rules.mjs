@@ -1,18 +1,18 @@
 /**
  * @fileoverview 36 deterministic open-physics human-safety validation rules (EXO-001 through EXO-036)
  * across 6 open published human-safety & cryptographic governance families for
- * @syzygy-pqc/exo-safety-audit v1.0.0.
+ * @syzygy-pqc/exo-safety-audit v1.1.0.
  *
  * Strictly open published human-safety standards only — zero ITAR/classified weapons data,
  * zero internal commercial pricing or unit-cost data.
- * Zero external runtime dependencies — pure Node.js (>= 20) ESM built-ins only.
+ * Runtime dependencies: ONLY `@noble/post-quantum` (^0.8.0) + Node.js (>= 22) built-ins.
  *
  * Copyright 2026 Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity).
  * Licensed under the Apache License, Version 2.0.
  */
 
 export const PACKAGE_NAME = '@syzygy-pqc/exo-safety-audit';
-export const PACKAGE_VERSION = '1.0.0';
+export const PACKAGE_VERSION = '1.1.0';
 export const PACKAGE_AUTHOR =
   'Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)';
 export const REPO_URL =
@@ -21,8 +21,15 @@ export const REPO_URL =
 export const SCHEMA_VERSION = 'syzygy.praetorian.safety-passport.v1';
 export const DUAL_HASH_DOMAIN_SEPARATOR = 'SYZYGY-EXO-SAFETY-AUDIT-V1:DUAL-DIGEST';
 
+export const ML_DSA_87_PUBLIC_KEY_BYTES = 2592;
 export const ML_DSA_87_SIGNATURE_BYTES = 4627;
+export const SLH_DSA_256S_PUBLIC_KEY_BYTES = 64;
 export const SLH_DSA_256S_SIGNATURE_BYTES = 29792;
+
+export const USAARL_KNOX_BOX_RECOMMENDED_MOMENT_KG_CM = 29.8;
+export const USAARL_KNOX_BOX_HARD_CEILING_KG_CM = 38.0;
+export const ISO_13482_MAX_EMERGENCY_STOP_MS = 150.0;
+export const ISO_TS_15066_MAX_PINCH_FORCE_N = 140.0;
 
 export const VALID_TIERS = Object.freeze([
   'TIER_1_SHADOW',
@@ -58,7 +65,7 @@ export const RULE_FAMILIES = Object.freeze([
 export const RULE_FAMILY_METADATA = Object.freeze({
   USAARL_HELMET_CERVICAL: {
     id: 'USAARL_HELMET_CERVICAL',
-    label: 'USAARL 2025-30 Helmet Cervical Safety & Schema',
+    label: 'USAARL 95-19 / 96-04 Knox-Box Helmet Cervical Safety & Schema',
     ruleRange: 'EXO-001..EXO-006',
   },
   BALLISTICS_PRIMARY_BLAST_TBI: {
@@ -68,7 +75,7 @@ export const RULE_FAMILY_METADATA = Object.freeze({
   },
   BIOMECHANICS_QDD_ENERGY: {
     id: 'BIOMECHANICS_QDD_ENERGY',
-    label: 'Biomechanics, QDD Limp-Home & Energy Safety',
+    label: 'Biomechanics, ISO 10218-1/2:2025 / ISO 13482 Safety & QDD Energy',
     ruleRange: 'EXO-013..EXO-018',
   },
   THERMAL_PHYSIOLOGY_IR_STEALTH: {
@@ -83,7 +90,7 @@ export const RULE_FAMILY_METADATA = Object.freeze({
   },
   DUAL_PQC_ZEROIZE_GOVERNANCE: {
     id: 'DUAL_PQC_ZEROIZE_GOVERNANCE',
-    label: 'Dual-PQC v2, Zeroization & Standalone Governance',
+    label: 'Real Dual-PQC v2 Verification, Zeroization & Standalone Governance',
     ruleRange: 'EXO-031..EXO-036',
   },
 });
@@ -112,43 +119,43 @@ export const EXO_SAFETY_RULES = Object.freeze([
     family: 'USAARL_HELMET_CERVICAL',
     title: 'Head-Supported Mass Ceiling (<= 2.50 kg)',
     severity: 'CRITICAL',
-    standardBasis: 'USAARL Report 2025-30 Head-Supported Mass Biomechanical Ceiling',
+    standardBasis: 'USAARL Report 95-19 / 96-04 Knox-Box HSM Ceiling (context: USAARL-TECH-FR-2025-30)',
     description:
       'Verifies helmet.headSupportedMassKg is strictly positive and <= 2.50 kg to prevent acute and cumulative cervical spine loading injury.',
     remediation:
       'Reduce helmet shell, visor, optic, and counter-weight head-supported mass to <= 2.50 kg or offload power/compute to a spine-mounted pack.',
-    tags: ['usaarl-2025-30', 'cervical-spine', 'head-supported-mass'],
+    tags: ['usaarl-95-19', 'usaarl-96-04', 'cervical-spine', 'head-supported-mass'],
   }),
   Object.freeze({
     id: 'EXO-003',
     family: 'USAARL_HELMET_CERVICAL',
     title: 'Helmet Center-of-Gravity Tragion Envelope (-2.0 to +9.5 cm)',
     severity: 'HIGH',
-    standardBasis: 'USAARL Tragion Center-of-Gravity (CG) Biomechanical Envelope',
+    standardBasis: 'USAARL 95-19 / 96-04 Tragion Center-of-Gravity (CG) Knox-Box Envelope',
     description:
       'Verifies helmet.cgOffsetCm lies within [-2.0, 9.5] cm relative to the anatomical tragion reference frame to prevent hazardous pitch torque during rapid head movement.',
     remediation:
       'Re-balance optical waveguides, sensors, and rear retention counterweight so helmet.cgOffsetCm stays within -2.0 cm to +9.5 cm.',
-    tags: ['usaarl-2025-30', 'cg-offset', 'ergonomics'],
+    tags: ['usaarl-95-19', 'knox-box', 'cg-offset', 'ergonomics'],
   }),
   Object.freeze({
     id: 'EXO-004',
     family: 'USAARL_HELMET_CERVICAL',
-    title: 'Static Neck Moment Ceiling (<= 38.0 kg·cm)',
+    title: 'Static Neck Moment Physics Cross-Check & C7/T1 Ceiling (<= 29.8 kg·cm rec / <= 38.0 hard)',
     severity: 'CRITICAL',
-    standardBasis: 'USAARL Knox-Box Static Cervical Torque Limit',
+    standardBasis: 'USAARL 95-19 / 96-04 Knox-Box C7/T1 Static Torque Limit (M_neck >= m_head * |d_cg|)',
     description:
-      'Verifies helmet.staticNeckMomentKgCm is non-negative and <= 38.0 kg·cm to stay within published cervical flexion/extension tolerance limits.',
+      'Enforces physical static torque lower bound staticNeckMomentKgCm >= headSupportedMassKg * |cgOffsetCm| (rejecting physically impossible under-reported neck moments), warns above the 29.8 kg·cm USAARL C7/T1 recommended limit, and fails above 38.0 kg·cm.',
     remediation:
-      'Lower head-supported mass or move the combined helmet-visor center of gravity closer to the occipital condyle pivot so staticNeckMomentKgCm <= 38.0.',
-    tags: ['usaarl-2025-30', 'knox-box', 'neck-torque'],
+      'Compute staticNeckMomentKgCm consistently with headSupportedMassKg * |cgOffsetCm| plus anatomical head CG lever arm, and reduce mass or CG offset to <= 29.8 kg·cm (never exceeding 38.0 kg·cm).',
+    tags: ['usaarl-95-19', 'usaarl-96-04', 'knox-box', 'neck-torque', 'physics-cross-check'],
   }),
   Object.freeze({
     id: 'EXO-005',
     family: 'USAARL_HELMET_CERVICAL',
     title: 'Blunt Impact Peak Acceleration (< 150 G)',
     severity: 'CRITICAL',
-    standardBasis: 'US Army ACH CO/PD 05-04 Blunt Impact Acceleration Limit',
+    standardBasis: 'US Army ACH CO/PD 05-04:2007 Blunt Impact Acceleration Limit (< 150 G at 10 ft/s)',
     description:
       'Verifies helmet.bluntImpactPeakG is strictly positive and strictly < 150 G across all required impact velocities and ambient temperatures.',
     remediation:
@@ -158,14 +165,14 @@ export const EXO_SAFETY_RULES = Object.freeze([
   Object.freeze({
     id: 'EXO-006',
     family: 'USAARL_HELMET_CERVICAL',
-    title: 'Structural Ballistic Shell Thickness Sanity (4.0–14.0 mm)',
+    title: 'Structural Ballistic Helmet Shell Thickness (4.0–14.0 mm) & Helmet Standard Hygiene',
     severity: 'HIGH',
-    standardBasis: 'Open Composite Helmet Shell Structural Geometry Bounds',
+    standardBasis: 'NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04 Helmet Shell Standards',
     description:
-      'Verifies helmet.shellThicknessMm lies within [4.0, 14.0] mm for valid ballistic laminate structural integrity without excessive bulk, and checks presence of helmet.ballisticStandard.',
+      'Verifies helmet.shellThicknessMm lies within [4.0, 14.0] mm, checks presence of helmet.ballisticStandard, and flags misapplication of torso-only NIJ 0101.07 ratings to helmets.',
     remediation:
-      'Ensure structural ballistic laminate thickness is measured accurately within 4.0 to 14.0 mm and declare helmet.ballisticStandard.',
-    tags: ['helmet-shell', 'structural-integrity', 'composite'],
+      'Ensure structural ballistic helmet shell thickness is within 4.0 to 14.0 mm and cite helmet-applicable standards (NIJ 0106.01, VPAM HVN 2009, ACH CO/PD 05-04) — never torso-only NIJ 0101.07.',
+    tags: ['helmet-shell', 'nij-0106-01', 'vpam-hvn-2009', 'structural-integrity'],
   }),
 
   // =========================================================================
@@ -198,11 +205,11 @@ export const EXO_SAFETY_RULES = Object.freeze([
   Object.freeze({
     id: 'EXO-009',
     family: 'BALLISTICS_PRIMARY_BLAST_TBI',
-    title: 'NIJ 0101.07 Maximum Backface Deformation (<= 44.0 mm)',
+    title: 'NIJ 0101.07 Torso Body Armor Backface Deformation (<= 44.0 mm)',
     severity: 'CRITICAL',
-    standardBasis: 'NIJ Standard 0101.07 Ballistic Resistance of Body Armor (BFD <= 44 mm)',
+    standardBasis: 'NIJ Standard 0101.07 / 0123.00 Torso Body Armor (BFD <= 44 mm)',
     description:
-      'Verifies armor.nijBfdMm is >= 0 and <= 44.0 mm in Roma Plastilina No. 1 backing clay per NIJ 0101.07, and checks presence of armor.ballisticRating.',
+      'Verifies torso armor.nijBfdMm is >= 0 and <= 44.0 mm in Roma Plastilina No. 1 backing clay per NIJ 0101.07, and checks presence of armor.ballisticRating.',
     remediation:
       'Increase trauma-mitigation backer stiffness/damping or strike-face ceramic/UHMWPE areal density so NIJ 0101.07 BFD is <= 44.0 mm and declare armor.ballisticRating.',
     tags: ['nij-0101-07', 'backface-deformation', 'blunt-trauma'],
@@ -262,14 +269,14 @@ export const EXO_SAFETY_RULES = Object.freeze([
   Object.freeze({
     id: 'EXO-014',
     family: 'BIOMECHANICS_QDD_ENERGY',
-    title: 'QDD Unpowered Backdrivable Limp-Home Torque (<= 0.45 N·m)',
+    title: 'QDD Backdrivable Limp-Home (<= 0.45 N·m), ISO 10218-1/2:2025 / ISO 13482 E-Stop & Pinch-Force Physics',
     severity: 'CRITICAL',
-    standardBasis: 'Fail-Safe Unpowered Exosuit Mobility & Mechanical Backdrivability',
+    standardBasis: 'ISO 13482 / ISO 10218-1/2:2025 / ISO/TS 15066 Wearable Robotics Stop-Time & Contact Safety',
     description:
-      'Verifies biomechanics.qddUnpoweredBackdriveNm is >= 0 and <= 0.45 N·m so an unpowered or faulted quasi-direct-drive (QDD) joint never locks or impedes operator egress.',
+      'Verifies qddUnpoweredBackdriveNm <= 0.45 N·m, emergencyStopTimeMs in (0, 150] ms, maxPinchForceN in (0, 140] N, and physical angular deceleration consistency t_stop >= (I * omega / tau_brake) * 1000 ms when inertial braking parameters are declared.',
     remediation:
-      'Use low-gear-ratio (< 10:1) quasi-direct-drive planetary transmissions with fail-open mechanical disconnects keeping unpowered drag <= 0.45 N·m.',
-    tags: ['qdd', 'backdrivability', 'limp-home', 'fail-safe'],
+      'Keep QDD unpowered drag <= 0.45 N·m, certify emergency stop <= 150 ms consistent with rotational inertia I*omega/tau_brake, and cap pinch/crush force <= 140 N per ISO 13482 & ISO/TS 15066.',
+    tags: ['qdd', 'iso-13482', 'iso-10218', 'iso-ts-15066', 'emergency-stop', 'physics-cross-check'],
   }),
   Object.freeze({
     id: 'EXO-015',
@@ -502,38 +509,38 @@ export const EXO_SAFETY_RULES = Object.freeze([
   Object.freeze({
     id: 'EXO-033',
     family: 'DUAL_PQC_ZEROIZE_GOVERNANCE',
-    title: 'Dual-Hash v2 Digests Present (128-Hex SHA-512 & SHA3-512)',
+    title: 'Dual-Hash v2 Cryptographic Digest Equality (SHA-512 & SHA3-512)',
     severity: 'CRITICAL',
     standardBasis: 'NIST FIPS 180-4 (SHA-512) & NIST FIPS 202 (SHA3-512) Dual-Family Integrity',
     description:
-      'Verifies securityAndPqc.dualHashSha512 and securityAndPqc.dualHashSha3_512 both match /^[0-9a-f]{128}$/i (512-bit dual-family cryptographic integrity).',
+      'Recomputes canonical SHA-512 and SHA3-512 digests over the passport payload and enforces constant-time equality against securityAndPqc.dualHashSha512 and dualHashSha3_512 (rejecting forged or stale hex strings).',
     remediation:
-      'Compute both 128-hex SHA-512 and 128-hex SHA3-512 digests over the canonical safety passport before PQC signing.',
+      'Compute exact canonical SHA-512 and SHA3-512 digests over the passport via computeDualDigest() before Dual-PQC signing.',
     tags: ['sha-512', 'sha3-512', 'fips-180-4', 'fips-202', 'dual-hash'],
   }),
   Object.freeze({
     id: 'EXO-034',
     family: 'DUAL_PQC_ZEROIZE_GOVERNANCE',
-    title: 'Dual-PQC Signature Lengths (ML-DSA-87 4,627 B & SLH-DSA-256s 29,792 B)',
+    title: 'Real Dual-PQC Key & Signature Artifact Sizes (ML-DSA-87 4,627 B & SLH-DSA-SHAKE-256s 29,792 B)',
     severity: 'CRITICAL',
-    standardBasis: 'NIST FIPS 204 (ML-DSA-87) & NIST FIPS 205 (SLH-DSA-256s) Category 5',
+    standardBasis: 'NIST FIPS 204 (ML-DSA-87) & NIST FIPS 205 (SLH-DSA-SHAKE-256s) Category 5',
     description:
-      'Verifies securityAndPqc.mlDsa87SignatureBytes === 4627 AND securityAndPqc.slhDsa256sSignatureBytes === 29792 matching exact NIST FIPS 204/205 Category 5 byte specifications.',
+      'Verifies presence and exact NIST Category 5 decoded byte lengths of actual cryptographic public keys (2,592 B / 64 B) and signatures (4,627 B / 29,792 B) alongside declared byte counts.',
     remediation:
-      'Co-sign safety passports with exact Category 5 FIPS 204 ML-DSA-87 (4,627 bytes) and FIPS 205 SLH-DSA-256s (29,792 bytes) signatures.',
+      'Co-sign safety passports with real FIPS 204 ML-DSA-87 (2,592 B pk / 4,627 B sig) and FIPS 205 SLH-DSA-SHAKE-256s (64 B pk / 29,792 B sig) artifacts via signExoSafetyPassport().',
     tags: ['fips-204', 'fips-205', 'ml-dsa-87', 'slh-dsa-256s', 'cnsa-2.0'],
   }),
   Object.freeze({
     id: 'EXO-035',
     family: 'DUAL_PQC_ZEROIZE_GOVERNANCE',
-    title: 'PQC Signature Verification & Zero-ITAR Open-Physics Declaration',
+    title: 'Live Dual-PQC Cryptographic Signature Verification (ML-DSA-87 + SLH-DSA-SHAKE-256s) & Zero-ITAR Declaration',
     severity: 'CRITICAL',
-    standardBasis: 'Cryptographic Attestation & Open-Physics Export-Control Cleanroom Boundary',
+    standardBasis: 'Live @noble/post-quantum FIPS 204 & FIPS 205 Cryptographic Verification',
     description:
-      'Verifies securityAndPqc.pqcSignatureVerified === true AND securityAndPqc.zeroItarLeakDeclared === true confirming verified dual-PQC attestation and zero ITAR/classified weapons content.',
+      'Executes real cryptographic verification of BOTH ml_dsa87.verify() and slh_dsa_shake_256s.verify() over the canonical Dual-Hash combiner (with optional trusted public-key pinning) and verifies zeroItarLeakDeclared === true.',
     remediation:
-      'Complete dual-PQC signature verification and explicitly attest zeroItarLeakDeclared=true on strictly open published human-safety data.',
-    tags: ['pqc-verified', 'open-physics', 'cleanroom'],
+      'Sign the canonical dual-hash combiner using real ML-DSA-87 and SLH-DSA-SHAKE-256s keys, verify with trusted public keys, and attest zeroItarLeakDeclared=true.',
+    tags: ['pqc-verified', 'ml-dsa-87', 'slh-dsa-256s', 'open-physics', 'cleanroom'],
   }),
   Object.freeze({
     id: 'EXO-036',
@@ -542,7 +549,7 @@ export const EXO_SAFETY_RULES = Object.freeze([
     severity: 'CRITICAL',
     standardBasis: 'Standalone Corporate Governance (Syzygy Holdings B.V. / Syzygy Defense, Inc.) & Cleanroom Boundary',
     description:
-      'Verifies contractingEntity is strictly "Syzygy Holdings B.V." or "Syzygy Defense, Inc.", with zero legacy parent/subsidiary strings and zero internal unit-cost or commercial-margin field leaks anywhere in the serialized document.',
+      'Verifies contractingEntity is strictly "Syzygy Holdings B.V." or "Syzygy Defense, Inc.", with zero legacy hierarchy strings and zero internal unit-cost or commercial-margin field leaks anywhere in the serialized document.',
     remediation:
       'Set contractingEntity strictly to "Syzygy Holdings B.V." or "Syzygy Defense, Inc." and purge all legacy hierarchy wording and internal commercial pricing/margin fields from the passport.',
     tags: ['governance', 'standalone-entity', 'cleanroom', 'zero-leak'],

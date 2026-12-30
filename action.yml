@@ -1,5 +1,5 @@
 name: 'Syzygy Exosuit & Smart Helmet Human-Safety Validator'
-description: 'Zero-dependency Apache-2.0 Open-Physics CLI validating tactical exosuit & smart helmet safety passports (syzygy.praetorian.safety-passport.v1) across 36 deterministic human-safety rules (EXO-001..EXO-036) with OASIS SARIF 2.1.0 output.'
+description: 'Apache-2.0 Open-Physics CLI validating tactical exosuit & smart helmet safety passports (syzygy.praetorian.safety-passport.v1) across 36 rules (EXO-001..EXO-036) with live FIPS 204/205 PQC verification, OASIS SARIF 2.1.0, and CycloneDX 1.6 CBOM.'
 author: 'Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)'
 branding:
   icon: 'shield'
@@ -17,6 +17,10 @@ inputs:
     description: 'Output file path for OASIS SARIF 2.1.0 report'
     required: false
     default: 'syzygy-exo-safety-audit.sarif'
+  cbom-output:
+    description: 'Output file path for CycloneDX 1.6 CBOM report'
+    required: false
+    default: 'syzygy-exo-safety-audit.cdx.json'
   json-output:
     description: 'Output file path for full JSON verification report'
     required: false
@@ -24,7 +28,7 @@ inputs:
 
 outputs:
   verdict:
-    description: 'Verification verdict (CERTIFIED_SAFE, ADVISORY_WARNINGS, or REJECTED_UNSAFE_OR_NONCOMPLIANT)'
+    description: 'Verification verdict (CERTIFIED_SAFE, ADVISORY_WARNINGS, REJECTED_UNSAFE_OR_NONCOMPLIANT, or INPUT_ERROR)'
     value: ${{ steps.exo_safety_audit.outputs.verdict }}
   score-pct:
     description: 'Verification score percentage (0-100)'
@@ -41,6 +45,9 @@ outputs:
   sarif-path:
     description: 'Path to the generated SARIF 2.1.0 report file'
     value: ${{ steps.exo_safety_audit.outputs.sarif_path }}
+  cbom-path:
+    description: 'Path to the generated CycloneDX 1.6 CBOM file'
+    value: ${{ steps.exo_safety_audit.outputs.cbom_path }}
   json-path:
     description: 'Path to the generated JSON verification report file'
     value: ${{ steps.exo_safety_audit.outputs.json_path }}
@@ -55,33 +62,49 @@ runs:
         INPUT_PASSPORT: ${{ inputs.passport }}
         INPUT_STRICT: ${{ inputs.strict }}
         INPUT_SARIF: ${{ inputs.sarif-output }}
+        INPUT_CBOM: ${{ inputs.cbom-output }}
         INPUT_JSON: ${{ inputs.json-output }}
-        CLI_BIN: ${{ github.action_path }}/bin/syzygy-exo-safety-audit.mjs
+        ACTION_DIR: ${{ github.action_path }}
       run: |
         set -euo pipefail
+        CLI_BIN="$ACTION_DIR/dist/action-cli.mjs"
+        if [ ! -f "$CLI_BIN" ]; then
+          CLI_BIN="$ACTION_DIR/bin/syzygy-exo-safety-audit.mjs"
+        fi
+
         STRICT_ARGS=()
         if [ "$INPUT_STRICT" = "true" ]; then
           STRICT_ARGS+=(--strict)
         fi
 
         VERIFY_EXIT=0
-        node "$CLI_BIN" verify "$INPUT_PASSPORT" --json -o "$INPUT_JSON" "${STRICT_ARGS[@]}" || VERIFY_EXIT=$?
-        node "$CLI_BIN" sarif "$INPUT_PASSPORT" -o "$INPUT_SARIF" "${STRICT_ARGS[@]}" || true
+        node "$CLI_BIN" verify "$INPUT_PASSPORT" --json --quiet -o "$INPUT_JSON" "${STRICT_ARGS[@]}" || VERIFY_EXIT=$?
+        if [ -f "$INPUT_JSON" ]; then
+          node "$CLI_BIN" sarif "$INPUT_PASSPORT" --quiet -o "$INPUT_SARIF" "${STRICT_ARGS[@]}" || true
+          node "$CLI_BIN" cbom "$INPUT_PASSPORT" --quiet -o "$INPUT_CBOM" "${STRICT_ARGS[@]}" || true
+        fi
 
         node -e '
           const fs = require("node:fs");
-          const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+          const jsonPath = process.argv[1];
+          const sarifPath = process.argv[2];
+          const cbomPath = process.argv[3];
+          let report = { verdict: "INPUT_ERROR", scorePct: 0, passedCount: 0, failedCount: 36, warningCount: 0 };
+          if (fs.existsSync(jsonPath)) {
+            try { report = JSON.parse(fs.readFileSync(jsonPath, "utf8")); } catch {}
+          }
           const out = [
             `verdict=${report.verdict}`,
             `score_pct=${report.scorePct}`,
             `passed_count=${report.passedCount}`,
             `failed_count=${report.failedCount}`,
             `warning_count=${report.warningCount}`,
-            `sarif_path=${process.argv[2]}`,
-            `json_path=${process.argv[1]}`,
+            `sarif_path=${fs.existsSync(sarifPath) ? sarifPath : ""}`,
+            `cbom_path=${fs.existsSync(cbomPath) ? cbomPath : ""}`,
+            `json_path=${fs.existsSync(jsonPath) ? jsonPath : ""}`,
           ].join("\n") + "\n";
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
-        ' "$INPUT_JSON" "$INPUT_SARIF"
+          if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
+        ' "$INPUT_JSON" "$INPUT_SARIF" "$INPUT_CBOM"
 
         if [ "$VERIFY_EXIT" -ne 0 ]; then
           echo "Exosuit human-safety audit failed with exit code $VERIFY_EXIT."
@@ -95,10 +118,10 @@ runs:
         # SYZYGY_W87_STEP_SUMMARY
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
           {
-            echo "### SYZYGY Compliance Check — `@syzygy-pqc/exo-safety-audit@1.0.0`"
+            echo "### SYZYGY Compliance Check — \`@syzygy-pqc/exo-safety-audit@1.1.0\`"
             echo ""
             echo "| Package | License | Pro / Enterprise Suite | Live Portal |"
             echo "| :--- | :---: | :--- | :--- |"
-            echo "| `@syzygy-pqc/exo-safety-audit` | Apache-2.0 | SYZ-SUPPLY-OS Robotics Safety | [syzygy-pqc.eu](https://syzygy-pqc.eu/?dealroom=commercial&pkg=exo-safety-audit&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |"
+            echo "| \`@syzygy-pqc/exo-safety-audit\` | Apache-2.0 | SYZ-SUPPLY-OS Robotics Safety | [syzygy-pqc.eu](https://syzygy-pqc.eu/?dealroom=commercial&pkg=exo-safety-audit&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |"
           } >> "$GITHUB_STEP_SUMMARY"
         fi

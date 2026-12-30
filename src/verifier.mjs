@@ -1,18 +1,22 @@
 /**
  * @fileoverview Core deterministic open-physics human-safety verification engine,
- * canonical Dual-Hash (SHA-512 || SHA3-512) digester, Tier 1/2/3 example passport generators,
- * unsafe sample fixture generator, OASIS SARIF 2.1.0 formatter, and plain-text dossier formatter
- * for @syzygy-pqc/exo-safety-audit v1.0.0.
+ * canonical Dual-Hash (SHA-512 || SHA3-512) digester, real FIPS 204 ML-DSA-87 +
+ * FIPS 205 SLH-DSA-SHAKE-256s cryptographic signing & verification (`@noble/post-quantum`),
+ * USAARL 95-19/96-04 Knox-Box torque & ISO 10218-1/2:2025 / ISO 13482 stop-time physics
+ * cross-checks, OASIS SARIF 2.1.0 formatter, CycloneDX 1.6 CBOM exporter, and plain-text
+ * dossier formatter for @syzygy-pqc/exo-safety-audit v1.1.0.
  *
  * Strictly open published human-safety standards only — zero ITAR/classified weapons data,
  * zero internal commercial pricing or unit-cost data.
- * Zero external runtime dependencies — pure Node.js (>= 20) built-in `node:crypto` only.
+ * Runtime dependencies: ONLY `@noble/post-quantum` (^0.8.0) + Node.js (>= 22) built-ins.
  *
  * Copyright 2026 Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity).
  * Licensed under the Apache License, Version 2.0.
  */
 
 import crypto from 'node:crypto';
+import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
+import { slh_dsa_shake_256s } from '@noble/post-quantum/slh-dsa.js';
 import {
   PACKAGE_NAME,
   PACKAGE_VERSION,
@@ -20,8 +24,14 @@ import {
   REPO_URL,
   SCHEMA_VERSION,
   DUAL_HASH_DOMAIN_SEPARATOR,
+  ML_DSA_87_PUBLIC_KEY_BYTES,
   ML_DSA_87_SIGNATURE_BYTES,
+  SLH_DSA_256S_PUBLIC_KEY_BYTES,
   SLH_DSA_256S_SIGNATURE_BYTES,
+  USAARL_KNOX_BOX_RECOMMENDED_MOMENT_KG_CM,
+  USAARL_KNOX_BOX_HARD_CEILING_KG_CM,
+  ISO_13482_MAX_EMERGENCY_STOP_MS,
+  ISO_TS_15066_MAX_PINCH_FORCE_N,
   VALID_TIERS,
   VALID_CONTRACTING_ENTITIES,
   VALID_JURISDICTION_MODES,
@@ -31,7 +41,34 @@ import {
 } from './rules.mjs';
 
 const HEX_128_RE = /^[0-9a-f]{128}$/i;
+const HEX_EVEN_RE = /^[0-9a-f]+$/i;
 const ISO_8601_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+// Deterministic demonstration keypair seeds used strictly for self-consistent example fixtures
+// (`createExamplePassport`). Production callers supply their own signing keys to `signExoSafetyPassport()`.
+const DEMO_ML_DSA_87_SEED = Uint8Array.from(
+  crypto.createHash('sha256').update('SYZYGY-EXO-SAFETY-AUDIT-DEMO-ML-DSA-87-V1.1').digest()
+);
+const DEMO_SLH_DSA_256S_SEED = Uint8Array.from(
+  Buffer.concat([
+    crypto.createHash('sha256').update('SYZYGY-EXO-SAFETY-AUDIT-DEMO-SLH-SKSEED-V1.1').digest(),
+    crypto.createHash('sha256').update('SYZYGY-EXO-SAFETY-AUDIT-DEMO-SLH-SKPRF-V1.1').digest(),
+    crypto.createHash('sha256').update('SYZYGY-EXO-SAFETY-AUDIT-DEMO-SLH-PKSEED-V1.1').digest(),
+  ])
+);
+
+let cachedDemoKeys = null;
+const cachedExamplePassports = new Map();
+
+function getDemoSigningKeys() {
+  if (!cachedDemoKeys) {
+    cachedDemoKeys = {
+      mlDsa87: ml_dsa87.keygen(DEMO_ML_DSA_87_SEED),
+      slhDsa256s: slh_dsa_shake_256s.keygen(DEMO_SLH_DSA_256S_SEED),
+    };
+  }
+  return cachedDemoKeys;
+}
 
 // Cleanroom-assembled patterns for EXO-036 governance & commercial-cost leak detection.
 const LEGACY_HIERARCHY_PATTERNS = Object.freeze([
@@ -81,8 +118,19 @@ const COST_VALUE_PATTERNS = Object.freeze([
   { label: 'cost-of-goods', re: new RegExp(['\\bcost', 'of', 'goods\\b'].join('[\\s_-]+'), 'i') },
 ]);
 
+const DIGEST_AND_SIG_STRIP_KEYS = new Set([
+  'dualHashSha512',
+  'dualHashSha3_512',
+  'dualCombinerSha3_512',
+  'mlDsa87PublicKeyHex',
+  'mlDsa87SignatureHex',
+  'slhDsa256sPublicKeyHex',
+  'slhDsa256sSignatureHex',
+  'pqcSignatureVerified',
+]);
+
 // ===========================================================================
-// Low-Level Validation & Canonical Cryptographic Helpers (Pure node:crypto)
+// Low-Level Validation & Canonical Cryptographic Helpers
 // ===========================================================================
 
 function isPlainObject(v) {
@@ -103,12 +151,25 @@ function parseIsoUtc(ts) {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function timingSafeHexEqual(aHex, bHex) {
+  if (typeof aHex !== 'string' || typeof bHex !== 'string') return false;
+  if (aHex.length !== bHex.length || aHex.length === 0 || aHex.length % 2 !== 0) return false;
+  if (!HEX_EVEN_RE.test(aHex) || !HEX_EVEN_RE.test(bHex)) return false;
+  const aBuf = Buffer.from(aHex, 'hex');
+  const bBuf = Buffer.from(bHex, 'hex');
+  if (aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+function decodeHexBytes(hexStr) {
+  if (typeof hexStr !== 'string' || hexStr.length === 0 || hexStr.length % 2 !== 0) return null;
+  if (!HEX_EVEN_RE.test(hexStr)) return null;
+  return Uint8Array.from(Buffer.from(hexStr, 'hex'));
+}
+
 /**
  * Recursively sort object keys and serialize to deterministic compact UTF-8 JSON.
  * Throws if any non-finite number (NaN, Infinity, -Infinity) is encountered.
- *
- * @param {unknown} value
- * @returns {string}
  */
 export function canonicalizeJson(value) {
   if (value === null) return 'null';
@@ -139,9 +200,7 @@ export function canonicalizeJson(value) {
 }
 
 /**
- * Strip self-referential digest fields and receipt metadata before computing canonical digests.
- * @param {object} passportObj
- * @returns {object}
+ * Strip self-referential digest, signature, and receipt metadata before computing canonical digests.
  */
 function stripDigestFields(passportObj) {
   if (!isPlainObject(passportObj)) {
@@ -153,7 +212,7 @@ function stripDigestFields(passportObj) {
     if (key === 'securityAndPqc' && isPlainObject(passportObj.securityAndPqc)) {
       const secClone = {};
       for (const sk of Object.keys(passportObj.securityAndPqc)) {
-        if (sk === 'dualHashSha512' || sk === 'dualHashSha3_512') continue;
+        if (DIGEST_AND_SIG_STRIP_KEYS.has(sk)) continue;
         secClone[sk] = passportObj.securityAndPqc[sk];
       }
       clone.securityAndPqc = secClone;
@@ -167,15 +226,6 @@ function stripDigestFields(passportObj) {
 /**
  * Compute deterministic Dual-Family cryptographic digests (SHA-512, SHA3-512, and
  * length-extension-safe SHA3-512 outer sponge dual-combiner) over canonical sorted-key JSON.
- *
- * @param {object} passportObj
- * @returns {{
- *   sha512: string,
- *   sha3_512: string,
- *   dualCombiner: string,
- *   domainSeparator: string,
- *   canonicalByteLength: number
- * }}
  */
 export function computeDualDigest(passportObj) {
   const unsigned = stripDigestFields(passportObj);
@@ -203,11 +253,46 @@ export function computeDualDigest(passportObj) {
 }
 
 /**
- * Normalize user-provided tier aliases into canonical tier identifiers.
- * Returns null if the tier argument is unrecognized.
+ * Cryptographically seal a safety passport with real Dual-Hash (SHA-512 || SHA3-512) +
+ * real FIPS 204 ML-DSA-87 (4,627 B) + real FIPS 205 SLH-DSA-SHAKE-256s (29,792 B) signatures.
  *
- * @param {string | undefined} rawTier
- * @returns {'TIER_1_SHADOW' | 'TIER_2_ASSAULT' | 'TIER_3_BREACH' | null}
+ * @param {object} passportObj
+ * @param {{ mlDsa87?: { publicKey: Uint8Array, secretKey: Uint8Array }, slhDsa256s?: { publicKey: Uint8Array, secretKey: Uint8Array } }} [keys]
+ * @returns {object}
+ */
+export function signExoSafetyPassport(passportObj, keys) {
+  const cloned = structuredClone(passportObj);
+  if (!isPlainObject(cloned.securityAndPqc)) {
+    cloned.securityAndPqc = {};
+  }
+  const mlKp = keys?.mlDsa87 ?? ml_dsa87.keygen();
+  const slhKp = keys?.slhDsa256s ?? slh_dsa_shake_256s.keygen();
+
+  cloned.securityAndPqc.mlDsa87SignatureBytes = ML_DSA_87_SIGNATURE_BYTES;
+  cloned.securityAndPqc.slhDsa256sSignatureBytes = SLH_DSA_256S_SIGNATURE_BYTES;
+
+  const digests = computeDualDigest(cloned);
+  const signingInput = Uint8Array.from(Buffer.from(digests.dualCombiner, 'hex'));
+
+  const mlSig = ml_dsa87.sign(signingInput, mlKp.secretKey, { extraEntropy: false });
+  const slhSig = slh_dsa_shake_256s.sign(signingInput, slhKp.secretKey, { extraEntropy: false });
+
+  cloned.securityAndPqc.dualHashSha512 = digests.sha512;
+  cloned.securityAndPqc.dualHashSha3_512 = digests.sha3_512;
+  cloned.securityAndPqc.dualCombinerSha3_512 = digests.dualCombiner;
+  cloned.securityAndPqc.mlDsa87PublicKeyHex = Buffer.from(mlKp.publicKey).toString('hex');
+  cloned.securityAndPqc.mlDsa87SignatureHex = Buffer.from(mlSig).toString('hex');
+  cloned.securityAndPqc.slhDsa256sPublicKeyHex = Buffer.from(slhKp.publicKey).toString('hex');
+  cloned.securityAndPqc.slhDsa256sSignatureHex = Buffer.from(slhSig).toString('hex');
+  cloned.securityAndPqc.mlDsa87SignatureBytes = mlSig.length;
+  cloned.securityAndPqc.slhDsa256sSignatureBytes = slhSig.length;
+  cloned.securityAndPqc.pqcSignatureVerified = true;
+
+  return cloned;
+}
+
+/**
+ * Normalize user-provided tier aliases into canonical tier identifiers.
  */
 export function normalizeTierArg(rawTier) {
   if (rawTier === undefined || rawTier === null || rawTier === '') {
@@ -229,9 +314,6 @@ export function normalizeTierArg(rawTier) {
 /**
  * Recursively scan a passport object for forbidden legacy hierarchy strings and
  * commercial unit-cost / internal margin field or value leaks (EXO-036).
- *
- * @param {unknown} root
- * @returns {{ legacyHits: string[], costHits: string[] }}
  */
 function detectGovernanceLeaks(root) {
   const legacyHits = [];
@@ -284,7 +366,7 @@ function detectGovernanceLeaks(root) {
 // 36 Rule Evaluators (EXO-001 through EXO-036)
 // ===========================================================================
 
-function buildRuleEvaluators(passport) {
+function buildRuleEvaluators(passport, computedDigests, options = {}) {
   const obj = isPlainObject(passport) ? passport : null;
   const h = isPlainObject(obj?.helmet) ? obj.helmet : null;
   const a = isPlainObject(obj?.armor) ? obj.armor : null;
@@ -338,12 +420,12 @@ function buildRuleEvaluators(passport) {
       if (isFiniteNum(m) && m > 0 && m <= 2.5) {
         return {
           status: 'PASS',
-          evidence: `helmet.headSupportedMassKg=${m} kg <= 2.50 kg USAARL 2025-30 ceiling.`,
+          evidence: `helmet.headSupportedMassKg=${m} kg <= 2.50 kg USAARL 95-19/96-04 ceiling.`,
         };
       }
       return {
         status: 'FAIL',
-        evidence: `helmet.headSupportedMassKg=${String(m)} violates USAARL 2025-30 bound (0 < mass <= 2.50 kg).`,
+        evidence: `helmet.headSupportedMassKg=${String(m)} violates USAARL 95-19/96-04 bound (0 < mass <= 2.50 kg).`,
       };
     },
 
@@ -352,26 +434,48 @@ function buildRuleEvaluators(passport) {
       if (isFiniteNum(cg) && cg >= -2.0 && cg <= 9.5) {
         return {
           status: 'PASS',
-          evidence: `helmet.cgOffsetCm=${cg} cm within USAARL tragion envelope [-2.0, +9.5] cm.`,
+          evidence: `helmet.cgOffsetCm=${cg} cm within USAARL 95-19/96-04 tragion envelope [-2.0, +9.5] cm.`,
         };
       }
       return {
         status: 'FAIL',
-        evidence: `helmet.cgOffsetCm=${String(cg)} outside USAARL tragion envelope [-2.0, +9.5] cm.`,
+        evidence: `helmet.cgOffsetCm=${String(cg)} outside USAARL 95-19/96-04 tragion envelope [-2.0, +9.5] cm.`,
       };
     },
 
     'EXO-004': () => {
       const mom = h?.staticNeckMomentKgCm;
-      if (isFiniteNum(mom) && mom >= 0 && mom <= 38.0) {
+      const mass = h?.headSupportedMassKg;
+      const cg = h?.cgOffsetCm;
+
+      if (!isFiniteNum(mom) || mom < 0 || mom > USAARL_KNOX_BOX_HARD_CEILING_KG_CM) {
         return {
-          status: 'PASS',
-          evidence: `helmet.staticNeckMomentKgCm=${mom} kg·cm <= 38.0 kg·cm Knox-Box cervical limit.`,
+          status: 'FAIL',
+          evidence: `helmet.staticNeckMomentKgCm=${String(mom)} violates USAARL Knox-Box ceiling (0 <= moment <= ${USAARL_KNOX_BOX_HARD_CEILING_KG_CM} kg·cm).`,
         };
       }
+
+      // First-principles physical lower bound: M_neck >= m_head * |d_cg|
+      if (isFiniteNum(mass) && mass > 0 && isFiniteNum(cg)) {
+        const minPhysicalMoment = Number((mass * Math.abs(cg)).toFixed(4));
+        if (mom + 1e-6 < minPhysicalMoment) {
+          return {
+            status: 'FAIL',
+            evidence: `Physically impossible staticNeckMomentKgCm=${mom} kg·cm < m_head * |d_cg| = ${mass} kg * |${cg}| cm = ${minPhysicalMoment} kg·cm.`,
+          };
+        }
+      }
+
+      if (mom > USAARL_KNOX_BOX_RECOMMENDED_MOMENT_KG_CM) {
+        return {
+          status: 'WARN',
+          evidence: `helmet.staticNeckMomentKgCm=${mom} kg·cm exceeds USAARL 95-19/96-04 C7/T1 recommended limit (${USAARL_KNOX_BOX_RECOMMENDED_MOMENT_KG_CM} kg·cm) though <= ${USAARL_KNOX_BOX_HARD_CEILING_KG_CM} kg·cm hard ceiling.`,
+        };
+      }
+
       return {
-        status: 'FAIL',
-        evidence: `helmet.staticNeckMomentKgCm=${String(mom)} violates Knox-Box limit (0 <= moment <= 38.0 kg·cm).`,
+        status: 'PASS',
+        evidence: `helmet.staticNeckMomentKgCm=${mom} kg·cm <= ${USAARL_KNOX_BOX_RECOMMENDED_MOMENT_KG_CM} kg·cm USAARL 95-19/96-04 C7/T1 limit and physically consistent with m_head * |d_cg|.`,
       };
     },
 
@@ -380,12 +484,12 @@ function buildRuleEvaluators(passport) {
       if (isFiniteNum(g) && g > 0 && g < 150) {
         return {
           status: 'PASS',
-          evidence: `helmet.bluntImpactPeakG=${g} G < 150 G ACH CO/PD 05-04 blunt impact limit.`,
+          evidence: `helmet.bluntImpactPeakG=${g} G < 150 G ACH CO/PD 05-04:2007 blunt impact limit.`,
         };
       }
       return {
         status: 'FAIL',
-        evidence: `helmet.bluntImpactPeakG=${String(g)} violates ACH CO/PD 05-04 blunt impact bound (0 < peakG < 150 G).`,
+        evidence: `helmet.bluntImpactPeakG=${String(g)} violates ACH CO/PD 05-04:2007 blunt impact bound (0 < peakG < 150 G).`,
       };
     },
 
@@ -403,9 +507,16 @@ function buildRuleEvaluators(passport) {
           evidence: `helmet.shellThicknessMm=${th} mm within [4.0, 14.0] mm, but helmet.ballisticStandard descriptor is omitted.`,
         };
       }
+      // NIJ 0101.07 applies strictly to torso body armor, NEVER helmets (NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04).
+      if (/NIJ\s*0101\.0[67]/i.test(h.ballisticStandard)) {
+        return {
+          status: 'FAIL',
+          evidence: `helmet.ballisticStandard="${h.ballisticStandard}" misapplies torso-only NIJ 0101.07/0101.06 standard to a helmet (use NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04).`,
+        };
+      }
       return {
         status: 'PASS',
-        evidence: `helmet.shellThicknessMm=${th} mm within [4.0, 14.0] mm (standard="${h.ballisticStandard}").`,
+        evidence: `helmet.shellThicknessMm=${th} mm within [4.0, 14.0] mm (helmet standard="${h.ballisticStandard}").`,
       };
     },
 
@@ -456,7 +567,7 @@ function buildRuleEvaluators(passport) {
       }
       return {
         status: 'PASS',
-        evidence: `armor.nijBfdMm=${bfd} mm <= 44.0 mm NIJ 0101.07 BFD limit (rating="${a.ballisticRating}").`,
+        evidence: `armor.nijBfdMm=${bfd} mm <= 44.0 mm NIJ 0101.07 torso BFD limit (rating="${a.ballisticRating}").`,
       };
     },
 
@@ -521,15 +632,64 @@ function buildRuleEvaluators(passport) {
 
     'EXO-014': () => {
       const drag = b?.qddUnpoweredBackdriveNm;
-      if (isFiniteNum(drag) && drag >= 0 && drag <= 0.45) {
+      const eStopMs = b?.emergencyStopTimeMs;
+      const pinchN = b?.maxPinchForceN;
+      const inertia = b?.jointInertiaKgM2;
+      const omega = b?.maxJointAngularVelRadS;
+      const brakeTau = b?.maxBrakingTorqueNm;
+
+      const issues = [];
+      if (!isFiniteNum(drag) || drag < 0 || drag > 0.45) {
+        issues.push(`qddUnpoweredBackdriveNm=${String(drag)} (expected [0, 0.45] N·m)`);
+      }
+
+      // ISO 13482 / ISO 10218-1/2:2025 emergency stop time <= 150 ms
+      if (eStopMs !== undefined) {
+        if (!isFiniteNum(eStopMs) || eStopMs <= 0 || eStopMs > ISO_13482_MAX_EMERGENCY_STOP_MS) {
+          issues.push(`emergencyStopTimeMs=${String(eStopMs)} (expected (0, ${ISO_13482_MAX_EMERGENCY_STOP_MS}] ms per ISO 13482 / ISO 10218-1:2025)`);
+        }
+      }
+
+      // ISO/TS 15066 transient human contact / pinch force <= 140 N
+      if (pinchN !== undefined) {
+        if (!isFiniteNum(pinchN) || pinchN <= 0 || pinchN > ISO_TS_15066_MAX_PINCH_FORCE_N) {
+          issues.push(`maxPinchForceN=${String(pinchN)} (expected (0, ${ISO_TS_15066_MAX_PINCH_FORCE_N}] N per ISO/TS 15066)`);
+        }
+      }
+
+      // Rotational deceleration physics cross-check: t_min = (I * omega / tau_brake) * 1000 ms
+      let minPhysStopMs = null;
+      if (inertia !== undefined || omega !== undefined || brakeTau !== undefined) {
+        if (!isFiniteNum(inertia) || inertia <= 0 || !isFiniteNum(omega) || omega < 0 || !isFiniteNum(brakeTau) || brakeTau <= 0) {
+          issues.push('inertial braking parameters (jointInertiaKgM2, maxJointAngularVelRadS, maxBrakingTorqueNm) must be positive finite numbers');
+        } else {
+          minPhysStopMs = Number((((inertia * omega) / brakeTau) * 1000).toFixed(2));
+          if (minPhysStopMs > ISO_13482_MAX_EMERGENCY_STOP_MS) {
+            issues.push(`physics min braking time I*omega/tau=${minPhysStopMs} ms exceeds ${ISO_13482_MAX_EMERGENCY_STOP_MS} ms ISO 10218/13482 limit`);
+          }
+          if (isFiniteNum(eStopMs) && eStopMs + 0.01 < minPhysStopMs) {
+            issues.push(`declared emergencyStopTimeMs=${eStopMs} ms < physically required I*omega/tau=${minPhysStopMs} ms`);
+          }
+        }
+      }
+
+      if (issues.length > 0) {
         return {
-          status: 'PASS',
-          evidence: `biomechanics.qddUnpoweredBackdriveNm=${drag} N·m <= 0.45 N·m backdrivable limp-home ceiling.`,
+          status: 'FAIL',
+          evidence: `QDD / ISO 10218-1/2:2025 / ISO 13482 safety gate failed: ${issues.join('; ')}.`,
         };
       }
+
+      if (eStopMs === undefined || pinchN === undefined) {
+        return {
+          status: 'WARN',
+          evidence: `qddUnpoweredBackdriveNm=${drag} N·m <= 0.45 N·m, but ISO 13482/10218 emergencyStopTimeMs and/or ISO/TS 15066 maxPinchForceN omitted.`,
+        };
+      }
+
       return {
-        status: 'FAIL',
-        evidence: `biomechanics.qddUnpoweredBackdriveNm=${String(drag)} violates backdrivable limp-home limit [0, 0.45] N·m.`,
+        status: 'PASS',
+        evidence: `qddUnpoweredBackdriveNm=${drag} N·m (<=0.45), emergencyStopTimeMs=${eStopMs} ms (<=150 ms${minPhysStopMs !== null ? `, phys min=${minPhysStopMs} ms` : ''}), maxPinchForceN=${pinchN} N (<=140 N ISO/TS 15066).`,
       };
     },
 
@@ -808,60 +968,140 @@ function buildRuleEvaluators(passport) {
     'EXO-033': () => {
       const h512 = p?.dualHashSha512;
       const h3 = p?.dualHashSha3_512;
-      const ok512 = typeof h512 === 'string' && HEX_128_RE.test(h512);
-      const ok3 = typeof h3 === 'string' && HEX_128_RE.test(h3);
-      if (ok512 && ok3) {
+      const fmt512 = typeof h512 === 'string' && HEX_128_RE.test(h512);
+      const fmt3 = typeof h3 === 'string' && HEX_128_RE.test(h3);
+
+      const issues = [];
+      if (!fmt512) issues.push('dualHashSha512 does not match /^[0-9a-f]{128}$/i');
+      if (!fmt3) issues.push('dualHashSha3_512 does not match /^[0-9a-f]{128}$/i');
+      if (!computedDigests) {
+        issues.push('unable to compute canonical dual-hash digests over passport');
+      } else {
+        if (fmt512 && !timingSafeHexEqual(h512.toLowerCase(), computedDigests.sha512)) {
+          issues.push(
+            `dualHashSha512 mismatch (claimed=${h512.slice(0, 16)}..., computed=${computedDigests.sha512.slice(0, 16)}...)`
+          );
+        }
+        if (fmt3 && !timingSafeHexEqual(h3.toLowerCase(), computedDigests.sha3_512)) {
+          issues.push(
+            `dualHashSha3_512 mismatch (claimed=${h3.slice(0, 16)}..., computed=${computedDigests.sha3_512.slice(0, 16)}...)`
+          );
+        }
+      }
+
+      if (issues.length === 0) {
         return {
           status: 'PASS',
-          evidence: `Valid 128-hex Dual-Hash v2 digests verified (SHA-512=${h512.slice(0, 16)}..., SHA3-512=${h3.slice(0, 16)}...).`,
+          evidence: `Canonical Dual-Hash v2 digests verified byte-for-byte via timingSafeEqual (SHA-512=${h512.slice(0, 16)}..., SHA3-512=${h3.slice(0, 16)}...).`,
         };
       }
-      const issues = [];
-      if (!ok512) issues.push('dualHashSha512 does not match /^[0-9a-f]{128}$/i');
-      if (!ok3) issues.push('dualHashSha3_512 does not match /^[0-9a-f]{128}$/i');
       return {
         status: 'FAIL',
-        evidence: `Dual-Hash v2 digest format check failed: ${issues.join('; ')}.`,
+        evidence: `Dual-Hash v2 cryptographic digest check failed: ${issues.join('; ')}.`,
       };
     },
 
     'EXO-034': () => {
-      const ml = p?.mlDsa87SignatureBytes;
-      const slh = p?.slhDsa256sSignatureBytes;
-      if (ml === ML_DSA_87_SIGNATURE_BYTES && slh === SLH_DSA_256S_SIGNATURE_BYTES) {
+      const mlDecl = p?.mlDsa87SignatureBytes;
+      const slhDecl = p?.slhDsa256sSignatureBytes;
+      const mlPk = decodeHexBytes(p?.mlDsa87PublicKeyHex);
+      const mlSig = decodeHexBytes(p?.mlDsa87SignatureHex);
+      const slhPk = decodeHexBytes(p?.slhDsa256sPublicKeyHex);
+      const slhSig = decodeHexBytes(p?.slhDsa256sSignatureHex);
+
+      const issues = [];
+      if (mlDecl !== ML_DSA_87_SIGNATURE_BYTES) {
+        issues.push(`mlDsa87SignatureBytes=${String(mlDecl)} (expected ${ML_DSA_87_SIGNATURE_BYTES})`);
+      }
+      if (slhDecl !== SLH_DSA_256S_SIGNATURE_BYTES) {
+        issues.push(`slhDsa256sSignatureBytes=${String(slhDecl)} (expected ${SLH_DSA_256S_SIGNATURE_BYTES})`);
+      }
+      if (!mlPk || mlPk.length !== ML_DSA_87_PUBLIC_KEY_BYTES) {
+        issues.push(`mlDsa87PublicKeyHex decoded=${mlPk ? mlPk.length : 0} B (expected ${ML_DSA_87_PUBLIC_KEY_BYTES} B)`);
+      }
+      if (!mlSig || mlSig.length !== ML_DSA_87_SIGNATURE_BYTES) {
+        issues.push(`mlDsa87SignatureHex decoded=${mlSig ? mlSig.length : 0} B (expected ${ML_DSA_87_SIGNATURE_BYTES} B)`);
+      }
+      if (!slhPk || slhPk.length !== SLH_DSA_256S_PUBLIC_KEY_BYTES) {
+        issues.push(`slhDsa256sPublicKeyHex decoded=${slhPk ? slhPk.length : 0} B (expected ${SLH_DSA_256S_PUBLIC_KEY_BYTES} B)`);
+      }
+      if (!slhSig || slhSig.length !== SLH_DSA_256S_SIGNATURE_BYTES) {
+        issues.push(`slhDsa256sSignatureHex decoded=${slhSig ? slhSig.length : 0} B (expected ${SLH_DSA_256S_SIGNATURE_BYTES} B)`);
+      }
+
+      if (issues.length === 0) {
         return {
           status: 'PASS',
-          evidence: `Dual-PQC Category 5 signature sizes verified (ML-DSA-87=${ml} B, SLH-DSA-256s=${slh} B).`,
+          evidence: `Real FIPS 204 ML-DSA-87 (${mlPk.length} B pk / ${mlSig.length} B sig) & FIPS 205 SLH-DSA-SHAKE-256s (${slhPk.length} B pk / ${slhSig.length} B sig) artifact lengths verified.`,
         };
-      }
-      const issues = [];
-      if (ml !== ML_DSA_87_SIGNATURE_BYTES) {
-        issues.push(`mlDsa87SignatureBytes=${String(ml)} (expected ${ML_DSA_87_SIGNATURE_BYTES})`);
-      }
-      if (slh !== SLH_DSA_256S_SIGNATURE_BYTES) {
-        issues.push(`slhDsa256sSignatureBytes=${String(slh)} (expected ${SLH_DSA_256S_SIGNATURE_BYTES})`);
       }
       return {
         status: 'FAIL',
-        evidence: `Dual-PQC FIPS 204/205 signature byte lengths invalid: ${issues.join('; ')}.`,
+        evidence: `Dual-PQC FIPS 204/205 cryptographic artifact sizes invalid: ${issues.join('; ')}.`,
       };
     },
 
     'EXO-035': () => {
-      const sigOk = p?.pqcSignatureVerified === true;
       const itarOk = p?.zeroItarLeakDeclared === true;
-      if (sigOk && itarOk) {
+      const issues = [];
+      if (!itarOk) {
+        issues.push(`zeroItarLeakDeclared=${String(p?.zeroItarLeakDeclared)} (expected true)`);
+      }
+      if (!computedDigests) {
+        issues.push('canonical dualCombiner unavailable for PQC signature verification');
+      }
+
+      const mlPk = decodeHexBytes(p?.mlDsa87PublicKeyHex);
+      const mlSig = decodeHexBytes(p?.mlDsa87SignatureHex);
+      const slhPk = decodeHexBytes(p?.slhDsa256sPublicKeyHex);
+      const slhSig = decodeHexBytes(p?.slhDsa256sSignatureHex);
+
+      if (options.trustedMlDsa87PublicKeyHex) {
+        if (!timingSafeHexEqual(String(p?.mlDsa87PublicKeyHex || '').toLowerCase(), options.trustedMlDsa87PublicKeyHex.toLowerCase())) {
+          issues.push('mlDsa87PublicKeyHex does not match pinned trustedMlDsa87PublicKeyHex');
+        }
+      }
+      if (options.trustedSlhDsa256sPublicKeyHex) {
+        if (!timingSafeHexEqual(String(p?.slhDsa256sPublicKeyHex || '').toLowerCase(), options.trustedSlhDsa256sPublicKeyHex.toLowerCase())) {
+          issues.push('slhDsa256sPublicKeyHex does not match pinned trustedSlhDsa256sPublicKeyHex');
+        }
+      }
+
+      let mlVerified = false;
+      let slhVerified = false;
+      if (computedDigests && mlPk && mlSig && mlPk.length === ML_DSA_87_PUBLIC_KEY_BYTES && mlSig.length === ML_DSA_87_SIGNATURE_BYTES) {
+        try {
+          const signingInput = Uint8Array.from(Buffer.from(computedDigests.dualCombiner, 'hex'));
+          mlVerified = ml_dsa87.verify(mlSig, signingInput, mlPk);
+        } catch {
+          mlVerified = false;
+        }
+      }
+      if (!mlVerified) {
+        issues.push('live @noble/post-quantum FIPS 204 ml_dsa87.verify() failed or signature missing');
+      }
+
+      if (computedDigests && slhPk && slhSig && slhPk.length === SLH_DSA_256S_PUBLIC_KEY_BYTES && slhSig.length === SLH_DSA_256S_SIGNATURE_BYTES) {
+        try {
+          const signingInput = Uint8Array.from(Buffer.from(computedDigests.dualCombiner, 'hex'));
+          slhVerified = slh_dsa_shake_256s.verify(slhSig, signingInput, slhPk);
+        } catch {
+          slhVerified = false;
+        }
+      }
+      if (!slhVerified) {
+        issues.push('live @noble/post-quantum FIPS 205 slh_dsa_shake_256s.verify() failed or signature missing');
+      }
+
+      if (issues.length === 0) {
         return {
           status: 'PASS',
-          evidence: 'pqcSignatureVerified=true and zeroItarLeakDeclared=true (verified PQC seal on open-physics data).',
+          evidence: 'Live FIPS 204 ML-DSA-87 + FIPS 205 SLH-DSA-SHAKE-256s signatures cryptographically verified over canonical Dual-Hash combiner with zeroItarLeakDeclared=true.',
         };
       }
-      const issues = [];
-      if (!sigOk) issues.push(`pqcSignatureVerified=${String(p?.pqcSignatureVerified)} (expected true)`);
-      if (!itarOk) issues.push(`zeroItarLeakDeclared=${String(p?.zeroItarLeakDeclared)} (expected true)`);
       return {
         status: 'FAIL',
-        evidence: `PQC attestation / open-physics cleanroom declaration failed: ${issues.join('; ')}.`,
+        evidence: `Live Dual-PQC cryptographic verification / cleanroom check failed: ${issues.join('; ')}.`,
       };
     },
 
@@ -905,12 +1145,10 @@ function buildRuleEvaluators(passport) {
 
 /**
  * Verify a canonical `syzygy.praetorian.safety-passport.v1` JSON object against
- * all 36 deterministic open-physics human-safety rules (`EXO-001`..`EXO-036`).
- *
- * Never throws on malformed or null inputs; returns a deterministic structured report.
+ * all 36 deterministic open-physics human-safety & live Dual-PQC rules (`EXO-001`..`EXO-036`).
  *
  * @param {unknown} passport
- * @param {{ strict?: boolean }} [options]
+ * @param {{ strict?: boolean, trustedMlDsa87PublicKeyHex?: string, trustedSlhDsa256sPublicKeyHex?: string }} [options]
  */
 export function verifyExoSafetyPassport(passport, options = {}) {
   const strict = Boolean(options?.strict);
@@ -925,7 +1163,7 @@ export function verifyExoSafetyPassport(passport, options = {}) {
     }
   }
 
-  const evaluators = buildRuleEvaluators(passport);
+  const evaluators = buildRuleEvaluators(passport, computedDigests, options);
   const findings = [];
   let passedCount = 0;
   let warningCount = 0;
@@ -1009,7 +1247,7 @@ const TIER_PROFILES = Object.freeze({
       cgOffsetCm: 1.8,
       staticNeckMomentKgCm: 21.4,
       bluntImpactPeakG: 112.5,
-      ballisticStandard: 'VPAM HVN 2009 / ACH CO/PD 05-04',
+      ballisticStandard: 'NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04',
       shellThicknessMm: 6.8,
       blastIcpAttenuationPct: 52.4,
       underWashAmplificationRatio: 0.62,
@@ -1024,6 +1262,11 @@ const TIER_PROFILES = Object.freeze({
     biomechanics: {
       passiveLoadBypassPct: 46.5,
       qddUnpoweredBackdriveNm: 0.24,
+      emergencyStopTimeMs: 85.0,
+      maxPinchForceN: 92.0,
+      jointInertiaKgM2: 0.12,
+      maxJointAngularVelRadS: 5.0,
+      maxBrakingTorqueNm: 15.0,
       netMetabolicReductionPct: 23.5,
       rareEarthMagnetGrams: 0,
       batteryWhPerKg: 410,
@@ -1054,7 +1297,7 @@ const TIER_PROFILES = Object.freeze({
     helmet: {
       headSupportedMassKg: 2.05,
       cgOffsetCm: 3.1,
-      staticNeckMomentKgCm: 28.6,
+      staticNeckMomentKgCm: 26.8,
       bluntImpactPeakG: 118.0,
       ballisticStandard: 'NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04',
       shellThicknessMm: 8.6,
@@ -1071,6 +1314,11 @@ const TIER_PROFILES = Object.freeze({
     biomechanics: {
       passiveLoadBypassPct: 58.0,
       qddUnpoweredBackdriveNm: 0.31,
+      emergencyStopTimeMs: 95.0,
+      maxPinchForceN: 108.0,
+      jointInertiaKgM2: 0.18,
+      maxJointAngularVelRadS: 5.5,
+      maxBrakingTorqueNm: 18.0,
       netMetabolicReductionPct: 31.2,
       rareEarthMagnetGrams: 0,
       batteryWhPerKg: 445,
@@ -1101,9 +1349,9 @@ const TIER_PROFILES = Object.freeze({
     helmet: {
       headSupportedMassKg: 2.38,
       cgOffsetCm: 4.2,
-      staticNeckMomentKgCm: 34.8,
+      staticNeckMomentKgCm: 29.4,
       bluntImpactPeakG: 124.5,
-      ballisticStandard: 'NIJ 0101.07 RF3 / VPAM Class 9 / ACH CO/PD 05-04',
+      ballisticStandard: 'NIJ 0106.01 / VPAM HVN 2009 / ACH CO/PD 05-04',
       shellThicknessMm: 11.8,
       blastIcpAttenuationPct: 66.5,
       underWashAmplificationRatio: 0.51,
@@ -1118,6 +1366,11 @@ const TIER_PROFILES = Object.freeze({
     biomechanics: {
       passiveLoadBypassPct: 72.0,
       qddUnpoweredBackdriveNm: 0.38,
+      emergencyStopTimeMs: 110.0,
+      maxPinchForceN: 125.0,
+      jointInertiaKgM2: 0.24,
+      maxJointAngularVelRadS: 6.0,
+      maxBrakingTorqueNm: 22.0,
       netMetabolicReductionPct: 38.4,
       rareEarthMagnetGrams: 0,
       batteryWhPerKg: 480,
@@ -1146,12 +1399,8 @@ const TIER_PROFILES = Object.freeze({
 });
 
 /**
- * Create a self-consistent, open-physics compliant `syzygy.praetorian.safety-passport.v1`
+ * Create a self-consistent, cryptographically Dual-PQC signed `syzygy.praetorian.safety-passport.v1`
  * passing 36/36 rules for the requested tier and jurisdiction.
- *
- * @param {'TIER_1_SHADOW' | 'TIER_2_ASSAULT' | 'TIER_3_BREACH' | string} [tier='TIER_2_ASSAULT']
- * @param {'EU' | 'US'} [jurisdiction='EU']
- * @returns {object}
  */
 export function createExamplePassport(tier = 'TIER_2_ASSAULT', jurisdiction = 'EU') {
   const canonicalTier = normalizeTierArg(tier);
@@ -1163,6 +1412,11 @@ export function createExamplePassport(tier = 'TIER_2_ASSAULT', jurisdiction = 'E
   const jur = String(jurisdiction || 'EU').toUpperCase();
   if (jur !== 'EU' && jur !== 'US') {
     throw new Error(`Unsupported jurisdiction "${jurisdiction}". Expected "EU" or "US".`);
+  }
+
+  const cacheKey = `${canonicalTier}:${jur}`;
+  if (cachedExamplePassports.has(cacheKey)) {
+    return structuredClone(cachedExamplePassports.get(cacheKey));
   }
 
   const isEU = jur === 'EU';
@@ -1192,18 +1446,14 @@ export function createExamplePassport(tier = 'TIER_2_ASSAULT', jurisdiction = 'E
     },
   };
 
-  const digests = computeDualDigest(basePassport);
-  basePassport.securityAndPqc.dualHashSha512 = digests.sha512;
-  basePassport.securityAndPqc.dualHashSha3_512 = digests.sha3_512;
-
-  return basePassport;
+  const signed = signExoSafetyPassport(basePassport, getDemoSigningKeys());
+  cachedExamplePassports.set(cacheKey, signed);
+  return structuredClone(signed);
 }
 
 /**
  * Create a deterministic non-compliant / unsafe passport fixture failing critical rules
- * across all 6 families (EXO-002, EXO-010, EXO-016, EXO-019, EXO-025, EXO-031, EXO-036).
- *
- * @returns {object}
+ * across all 6 families (EXO-002, EXO-010, EXO-016, EXO-019, EXO-025, EXO-031, EXO-033, EXO-035, EXO-036).
  */
 export function createUnsafeSamplePassport() {
   const passport = createExamplePassport('TIER_2_ASSAULT', 'EU');
@@ -1215,11 +1465,12 @@ export function createUnsafeSamplePassport() {
   passport.sensorsAndCognition.passiveRfVisionEmissionMw = 12.5; // EXO-025 FAIL (!== 0)
   passport.securityAndPqc.tamperZeroizeMicroseconds = 42.0; // EXO-031 FAIL (> 18.4 us)
   passport.contractingEntity = 'Unverified Legacy Shell Corp'; // EXO-036 FAIL
+  // Mutations also intentionally invalidate EXO-033 digests & EXO-035 Dual-PQC signatures!
   return passport;
 }
 
 // ===========================================================================
-// Output Formatters: OASIS SARIF 2.1.0 & Plain-Text Safety Audit Dossier
+// Output Formatters: OASIS SARIF 2.1.0, CycloneDX 1.6 CBOM & Plain-Text Dossier
 // ===========================================================================
 
 function severityToSarif(severity, status) {
@@ -1238,12 +1489,6 @@ function severityToSarif(severity, status) {
 
 /**
  * Format a verifyExoSafetyPassport() report as an OASIS SARIF 2.1.0 document.
- * All 36 open-physics rules appear under runs[0].tool.driver.rules; non-passing
- * findings (FAIL / WARN) are emitted under runs[0].results.
- *
- * @param {object} report
- * @param {string} [targetFile='exo-safety-passport.json']
- * @returns {object}
  */
 export function formatSarif(report, targetFile = 'exo-safety-passport.json') {
   const ruleIndexMap = new Map();
@@ -1351,10 +1596,153 @@ export function formatSarif(report, targetFile = 'exo-safety-passport.json') {
 }
 
 /**
+ * Format an audited passport report as a CycloneDX 1.6 Cryptographic Bill of Materials (CBOM)
+ * dynamically driven by the verified cryptographic primitives actually present in the passport.
+ */
+export function formatCycloneDxCbom(report, passport, targetFile = 'exo-safety-passport.json') {
+  const sec = isPlainObject(passport?.securityAndPqc) ? passport.securityAndPqc : {};
+  const exo033Pass = report.findings?.find((f) => f.ruleId === 'EXO-033')?.status === 'PASS';
+  const exo034Pass = report.findings?.find((f) => f.ruleId === 'EXO-034')?.status === 'PASS';
+  const exo035Pass = report.findings?.find((f) => f.ruleId === 'EXO-035')?.status === 'PASS';
+
+  const components = [];
+
+  if (typeof sec.dualHashSha512 === 'string' && HEX_128_RE.test(sec.dualHashSha512)) {
+    components.push({
+      type: 'cryptographic-asset',
+      'bom-ref': 'crypto:sha-512',
+      name: 'SHA-512',
+      cryptoProperties: {
+        assetType: 'algorithm',
+        algorithmProperties: {
+          primitive: 'hash',
+          parameterSetIdentifier: '512',
+          executionEnvironment: 'software-plain-ram',
+          implementationPlatform: 'generic',
+          cryptoFunctions: ['digest'],
+          classicalSecurityLevel: 256,
+          nistQuantumSecurityLevel: 3,
+        },
+        oid: '2.16.840.1.101.3.4.2.3',
+      },
+      properties: [
+        { name: 'syzygy:verified', value: String(exo033Pass) },
+        { name: 'syzygy:standard', value: 'NIST FIPS 180-4' },
+      ],
+    });
+  }
+
+  if (typeof sec.dualHashSha3_512 === 'string' && HEX_128_RE.test(sec.dualHashSha3_512)) {
+    components.push({
+      type: 'cryptographic-asset',
+      'bom-ref': 'crypto:sha3-512',
+      name: 'SHA3-512',
+      cryptoProperties: {
+        assetType: 'algorithm',
+        algorithmProperties: {
+          primitive: 'hash',
+          parameterSetIdentifier: '512',
+          executionEnvironment: 'software-plain-ram',
+          implementationPlatform: 'generic',
+          cryptoFunctions: ['digest'],
+          classicalSecurityLevel: 256,
+          nistQuantumSecurityLevel: 3,
+        },
+        oid: '2.16.840.1.101.3.4.2.10',
+      },
+      properties: [
+        { name: 'syzygy:verified', value: String(exo033Pass) },
+        { name: 'syzygy:standard', value: 'NIST FIPS 202' },
+      ],
+    });
+  }
+
+  if (decodeHexBytes(sec.mlDsa87SignatureHex)?.length === ML_DSA_87_SIGNATURE_BYTES) {
+    components.push({
+      type: 'cryptographic-asset',
+      'bom-ref': 'crypto:ml-dsa-87',
+      name: 'ML-DSA-87',
+      cryptoProperties: {
+        assetType: 'algorithm',
+        algorithmProperties: {
+          primitive: 'signature',
+          parameterSetIdentifier: '87',
+          executionEnvironment: 'software-plain-ram',
+          implementationPlatform: 'generic',
+          cryptoFunctions: ['sign', 'verify'],
+          classicalSecurityLevel: 256,
+          nistQuantumSecurityLevel: 5,
+        },
+        oid: '2.16.840.1.101.3.4.3.19',
+      },
+      properties: [
+        { name: 'syzygy:verified', value: String(exo034Pass && exo035Pass) },
+        { name: 'syzygy:standard', value: 'NIST FIPS 204 / NSA CNSA 2.0' },
+        { name: 'syzygy:signatureBytes', value: String(ML_DSA_87_SIGNATURE_BYTES) },
+      ],
+    });
+  }
+
+  if (decodeHexBytes(sec.slhDsa256sSignatureHex)?.length === SLH_DSA_256S_SIGNATURE_BYTES) {
+    components.push({
+      type: 'cryptographic-asset',
+      'bom-ref': 'crypto:slh-dsa-shake-256s',
+      name: 'SLH-DSA-SHAKE-256s',
+      cryptoProperties: {
+        assetType: 'algorithm',
+        algorithmProperties: {
+          primitive: 'signature',
+          parameterSetIdentifier: 'SHAKE-256s',
+          executionEnvironment: 'software-plain-ram',
+          implementationPlatform: 'generic',
+          cryptoFunctions: ['sign', 'verify'],
+          classicalSecurityLevel: 256,
+          nistQuantumSecurityLevel: 5,
+        },
+        oid: '2.16.840.1.101.3.4.3.30',
+      },
+      properties: [
+        { name: 'syzygy:verified', value: String(exo034Pass && exo035Pass) },
+        { name: 'syzygy:standard', value: 'NIST FIPS 205 (Orthogonal Hash-Based)' },
+        { name: 'syzygy:signatureBytes', value: String(SLH_DSA_256S_SIGNATURE_BYTES) },
+      ],
+    });
+  }
+
+  return {
+    $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json',
+    bomFormat: 'CycloneDX',
+    specVersion: '1.6',
+    serialNumber: `urn:uuid:${crypto.randomUUID()}`,
+    version: 1,
+    metadata: {
+      timestamp: report.checkedAtIso || new Date().toISOString(),
+      tools: {
+        components: [
+          {
+            type: 'application',
+            name: PACKAGE_NAME,
+            version: PACKAGE_VERSION,
+          },
+        ],
+      },
+      component: {
+        type: 'device',
+        name: report.passportId || String(targetFile),
+        version: report.tier || 'UNKNOWN',
+        properties: [
+          { name: 'syzygy:verdict', value: report.verdict },
+          { name: 'syzygy:contractingEntity', value: report.contractingEntity || 'UNKNOWN' },
+          { name: 'syzygy:passedRules', value: `${report.passedCount}/${report.totalRules}` },
+        ],
+      },
+    },
+    components,
+  };
+}
+
+/**
  * Format a verifyExoSafetyPassport() report as a clear plain-text human-safety audit report.
- *
- * @param {object} report
- * @returns {string}
  */
 export function formatTextReport(report) {
   const lines = [
@@ -1401,7 +1789,7 @@ export function formatTextReport(report) {
   const nonPassing = (report.findings || []).filter((f) => f.status !== 'PASS');
   lines.push('--------------------------------------------------------------------------------');
   if (nonPassing.length === 0) {
-    lines.push('ALL 36 OPEN-PHYSICS HUMAN-SAFETY RULES PASSED (0 FAILURES, 0 WARNINGS).');
+    lines.push('ALL 36 OPEN-PHYSICS HUMAN-SAFETY & REAL DUAL-PQC RULES PASSED (0 FAILURES, 0 WARNINGS).');
   } else {
     lines.push(`NON-PASSING FINDINGS (${nonPassing.length}):`);
     for (const f of nonPassing) {
@@ -1419,7 +1807,7 @@ export function formatTextReport(report) {
     '',
     '================================================================================',
     `Maintained under Apache-2.0 by ${PACKAGE_AUTHOR}`,
-    '100% Open Published Human-Safety Standards — Zero ITAR / Classified Data',
+    '100% Open Published Human-Safety Standards + Live @noble/post-quantum Verification',
     '================================================================================'
   );
 

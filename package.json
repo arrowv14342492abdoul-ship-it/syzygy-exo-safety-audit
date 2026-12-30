@@ -1,7 +1,7 @@
 {
   "name": "@syzygy-pqc/exo-safety-audit",
-  "version": "1.0.0",
-  "description": "Zero-dependency, Free Apache-2.0 Open-Physics Tactical Exosuit & Smart Helmet Human-Safety Validator CLI: 36 deterministic rules (EXO-001..EXO-036) across USAARL 2025-30 cervical loads, ACH CO/PD 05-04 blunt impact, NIJ 0101.07 & VPAM ballistics, primary blast TBI, QDD limp-home biomechanics, Natick thermal physiology, passive RF/SiC optics, Dual-PQC v2, and standalone governance with OASIS SARIF 2.1.0 output.",
+  "version": "1.1.0",
+  "description": "Free Apache-2.0 Open-Physics Tactical Exosuit & Smart Helmet Human-Safety Validator CLI with real FIPS 204 ML-DSA-87 + FIPS 205 SLH-DSA-SHAKE-256s cryptographic verification, USAARL Knox-Box & ISO 10218-1/2:2025 / ISO 13482 physics cross-checks, OASIS SARIF 2.1.0, and CycloneDX 1.6 CBOM output.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)",
@@ -22,6 +22,7 @@
   "files": [
     "bin/",
     "src/",
+    "dist/",
     "action.yml",
     "LICENSE",
     "README.md",
@@ -30,7 +31,7 @@
     "NOTICE"
   ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "keywords": [
     "exosuit",
@@ -38,9 +39,12 @@
     "smart-helmet",
     "human-safety",
     "biomechanics",
-    "usaarl-2025-30",
+    "iso-10218",
+    "iso-13482",
+    "usaarl-knox-box",
     "nij-0101-07",
-    "vpam",
+    "nij-0106-01",
+    "vpam-hvn-2009",
     "stanag-2920",
     "thermal-physiology",
     "blast-tbi",
@@ -52,14 +56,17 @@
     "fips-205",
     "cheri",
     "sarif",
-    "zero-dependency"
+    "cyclonedx-cbom"
   ],
   "scripts": {
     "test": "node --test test/exoSafetyAudit.test.mjs",
     "selftest": "node bin/syzygy-exo-safety-audit.mjs selftest"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@noble/post-quantum": "^0.8.0"
+  },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   }
 }

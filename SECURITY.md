@@ -6,26 +6,18 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.0.x` | Yes | Current production release (36 open-physics human-safety rules `EXO-001`..`EXO-036`, Dual-PQC v2 verification, OASIS SARIF 2.1.0) |
-| `< 1.0` | No | Upgrade to `1.0.0` or later |
+| `1.1.x` | Yes | Current release (`syzygy.praetorian.safety-passport.v1`, 36 rules `EXO-001`..`EXO-036`, real `@noble/post-quantum` ML-DSA-87 + SLH-DSA-SHAKE-256s verification, USAARL Knox-Box & ISO 10218-1/2:2025 / ISO 13482 physics cross-checks, SARIF 2.1.0 & CycloneDX 1.6 CBOM) |
+| `< 1.1` | No | Upgrade to `1.1.0` or later (fixes EXO-033 digest equality and EXO-035 live PQC verification) |
 
-## Supply-Chain, Cleanroom & Open-Physics Guarantees
+## Cryptographic & Supply-Chain Guarantees
 
-1. **Zero Runtime Dependencies (`"dependencies": {}`)**: Uses strictly Node.js (>= 20) standard library built-ins (`node:crypto`, `node:fs`, `node:path`). There is zero third-party npm transitive dependency attack surface.
-2. **100% Offline & Zero Telemetry**: All 36 biomechanical, ballistic, thermal physiology, optical/RF, and cryptographic checks execute locally and offline with zero outbound network calls and zero telemetry.
-3. **Strict Open Published Human-Safety Boundary**: `@syzygy-pqc/exo-safety-audit` encodes **strictly open published human-safety standards** (USAARL 2025-30, ACH CO/PD 05-04, NIJ 0101.07, VPAM, STANAG 2920, USARIEM/Natick thermal physiology, NIST FIPS 180-4 / 202 / 204 / 205). It contains zero ITAR-controlled technical data, zero classified weapon parameters, and zero internal commercial pricing or unit-cost disclosures.
-4. **Governance Leak Guard (`EXO-036`)**: Automatically flags legacy parent/subsidiary corporate hierarchy strings and accidental internal unit-cost or commercial-margin field leaks anywhere inside audited JSON safety passports.
-5. **Independent Ergonomics & Safety Auditability**: Safety engineers, occupational ergonomists, test laboratories, and procurement auditors can independently verify every threshold offline on air-gapped workstations.
+1. **Minimal Supply-Chain Footprint (`1` Audited Dependency)**: Runtime dependencies are strictly limited to `@noble/post-quantum` (`^0.8.0`) and Node.js (`>= 22.0.0`) built-in modules (`node:crypto`, `node:fs`, `node:path`).
+2. **Real Live Dual-Hash & Dual-PQC Verification**: `EXO-033` verifies canonical `SHA-512` and `SHA3-512` digests with `crypto.timingSafeEqual`; `EXO-034`/`EXO-035` verify decoded key/signature byte lengths and live `ml_dsa87.verify()` + `slh_dsa_shake_256s.verify()` signatures over the canonical dual-combiner with optional public-key pinning.
+3. **Strict Open-Physics Cleanroom Boundary**: Zero ITAR-controlled technical data, zero classified weapons parameters, and zero commercial cost/margin fields (`EXO-036`).
+4. **Offline Air-Gapped Execution**: Zero outbound network calls and zero telemetry.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability, rule bypass, boundary-condition defect on any of the 36 rules (`EXO-001`..`EXO-036`), or canonicalization issue:
-
 1. **Do NOT open a public GitHub issue** for unpatched security vulnerabilities.
-2. Submit a private report via **GitHub Security Advisories** at:
-   `https://github.com/arrowv14342492abdoul-ship-it/syzygy-exo-safety-audit/security/advisories/new`
-3. Include:
-   - Affected `@syzygy-pqc/exo-safety-audit` version and Node.js version
-   - Affected rule ID(s) (`EXO-001`..`EXO-036`)
-   - Minimal sanitized JSON reproduction passport (never include classified, export-controlled, or proprietary commercial data)
-4. We aim to acknowledge reports within **48 hours** and release a verified patch with regression tests within **7 days** for critical findings.
+2. Submit a private report via **GitHub Security Advisories** at `https://github.com/arrowv14342492abdoul-ship-it/syzygy-exo-safety-audit/security/advisories/new` or contact `security@syzygy-pqc.eu`.
+3. Include the affected version, rule ID(s), and a minimal sanitized reproduction JSON passport.

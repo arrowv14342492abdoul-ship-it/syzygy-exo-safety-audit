@@ -1,6 +1,6 @@
 /**
- * @fileoverview Comprehensive zero-dependency Node.js (`node:test`) test suite
- * for @syzygy-pqc/exo-safety-audit v1.0.0.
+ * @fileoverview Comprehensive adversarial Node.js (`node:test`) test suite
+ * for @syzygy-pqc/exo-safety-audit v1.1.0.
  *
  * Covers:
  *   - 36-rule catalog invariants (EXO-001..EXO-036 across 6 families x 6 rules)
@@ -12,7 +12,7 @@
  *   - Legacy corporate hierarchy & internal unit-cost / commercial-margin leak rejection (EXO-036)
  *   - OASIS SARIF 2.1.0 schema & plain-text report formatting
  *   - CLI subcommands (`verify`, `sarif`, `selftest`, `rules`, `example`, `version`, `--help`) & exit codes
- *   - Cleanroom zero-dependency, executable bin bit, standalone legal entity & zero-leak checks
+ *   - Cleanroom 1-dependency (@noble/post-quantum), executable bin bit, standalone legal entity & zero-leak checks
  *   - Malformed / null / empty input safety
  *
  * Copyright 2026 Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity).
@@ -31,7 +31,9 @@ import {
   PACKAGE_VERSION,
   SCHEMA_VERSION,
   DUAL_HASH_DOMAIN_SEPARATOR,
+  ML_DSA_87_PUBLIC_KEY_BYTES,
   ML_DSA_87_SIGNATURE_BYTES,
+  SLH_DSA_256S_PUBLIC_KEY_BYTES,
   SLH_DSA_256S_SIGNATURE_BYTES,
   VALID_TIERS,
   RULE_FAMILIES,
@@ -40,11 +42,13 @@ import {
   listRulesByFamily,
   canonicalizeJson,
   computeDualDigest,
+  signExoSafetyPassport,
   normalizeTierArg,
   verifyExoSafetyPassport,
   createExamplePassport,
   createUnsafeSamplePassport,
   formatSarif,
+  formatCycloneDxCbom,
   formatTextReport,
 } from '../src/index.mjs';
 
@@ -232,10 +236,14 @@ test('08. EXO-003 enforces helmet.cgOffsetCm within [-2.0, +9.5] cm envelope', (
   );
 });
 
-test('09. EXO-004 enforces helmet.staticNeckMomentKgCm <= 38.0 kg·cm Knox-Box limit', () => {
+test('09. EXO-004 enforces helmet.staticNeckMomentKgCm <= 29.8 kg·cm rec / <= 38.0 kg·cm hard Knox-Box limit', () => {
+  assert.equal(
+    getFinding(verifyExoSafetyPassport(clonePassport((p) => { p.helmet.staticNeckMomentKgCm = 29.8; })), 'EXO-004').status,
+    'PASS'
+  );
   assert.equal(
     getFinding(verifyExoSafetyPassport(clonePassport((p) => { p.helmet.staticNeckMomentKgCm = 38.0; })), 'EXO-004').status,
-    'PASS'
+    'WARN'
   );
   assert.equal(
     getFinding(verifyExoSafetyPassport(clonePassport((p) => { p.helmet.staticNeckMomentKgCm = 38.01; })), 'EXO-004').status,
@@ -272,7 +280,7 @@ test('11. EXO-006 enforces helmet.shellThicknessMm in [4.0, 14.0] mm and emits W
     'FAIL'
   );
 
-  const missingStd = clonePassport((p) => { p.helmet.ballisticStandard = ''; });
+  const missingStd = signExoSafetyPassport(clonePassport((p) => { p.helmet.ballisticStandard = ''; }));
   const rLoose = verifyExoSafetyPassport(missingStd, { strict: false });
   const rStrict = verifyExoSafetyPassport(missingStd, { strict: true });
   assert.equal(getFinding(rLoose, 'EXO-006').status, 'WARN');
@@ -719,10 +727,14 @@ test('39. EXO-034 enforces exact FIPS 204 ML-DSA-87 (4627 B) & FIPS 205 SLH-DSA-
   );
 });
 
-test('40. EXO-035 enforces pqcSignatureVerified === true AND zeroItarLeakDeclared === true', () => {
+test('40. EXO-035 enforces live ML-DSA-87 + SLH-DSA-SHAKE-256s verification AND zeroItarLeakDeclared === true', () => {
   assert.equal(
     getFinding(
-      verifyExoSafetyPassport(clonePassport((p) => { p.securityAndPqc.pqcSignatureVerified = false; })),
+      verifyExoSafetyPassport(clonePassport((p) => {
+        const b = Buffer.from(p.securityAndPqc.mlDsa87SignatureHex, 'hex');
+        b[0] ^= 0x01;
+        p.securityAndPqc.mlDsa87SignatureHex = b.toString('hex');
+      })),
       'EXO-035'
     ).status,
     'FAIL'
@@ -844,7 +856,7 @@ test('43. formatTextReport renders verdict, digests, 6 families, and failing fin
 
 test('44. CLI `selftest`, `version`, `--help`, and `rules --json` exit 0 with valid output', () => {
   const selfOut = execFileSync(process.execPath, [CLI_PATH, 'selftest'], { encoding: 'utf8' });
-  assert.match(selfOut, /ALL SELF-TESTS PASSED \(5\/5\)/);
+  assert.match(selfOut, /ALL SELF-TESTS PASSED \(6\/6\)/);
 
   const selfJson = JSON.parse(
     execFileSync(process.execPath, [CLI_PATH, 'selftest', '--json'], { encoding: 'utf8' })
@@ -858,6 +870,7 @@ test('44. CLI `selftest`, `version`, `--help`, and `rules --json` exit 0 with va
   const helpOut = execFileSync(process.execPath, [CLI_PATH, '--help'], { encoding: 'utf8' });
   assert.match(helpOut, /USAGE:/);
   assert.match(helpOut, /sarif <file> \[-o\|--out <out\.sarif>\]/);
+  assert.match(helpOut, /cbom <file> \[-o\|--out <out\.cdx\.json>\]/);
 
   const rulesJson = JSON.parse(
     execFileSync(process.execPath, [CLI_PATH, 'rules', '--json'], { encoding: 'utf8' })
@@ -866,7 +879,7 @@ test('44. CLI `selftest`, `version`, `--help`, and `rules --json` exit 0 with va
   assert.equal(rulesJson.rules.length, 36);
 });
 
-test('45. CLI `example`, `verify`, and `sarif -o` end-to-end exit codes (0, 1, 2)', () => {
+test('45. CLI `example`, `verify`, `sarif -o`, and `cbom -o` end-to-end exit codes (0, 1, 2)', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syzygy-exo-safety-audit-'));
   try {
     const t1File = path.join(tmpDir, 't1.json');
@@ -874,6 +887,7 @@ test('45. CLI `example`, `verify`, and `sarif -o` end-to-end exit codes (0, 1, 2
     const unsafeFile = path.join(tmpDir, 'unsafe.json');
     const warnFile = path.join(tmpDir, 'warn.json');
     const sarifOutFile = path.join(tmpDir, 'report.sarif');
+    const cbomOutFile = path.join(tmpDir, 'report.cdx.json');
 
     assert.equal(
       spawnSync(process.execPath, [CLI_PATH, 'example', 'TIER_1_SHADOW', '-o', t1File], { encoding: 'utf8' }).status,
@@ -905,15 +919,24 @@ test('45. CLI `example`, `verify`, and `sarif -o` end-to-end exit codes (0, 1, 2
     assert.equal(parsedSarif.runs[0].tool.driver.rules.length, 36);
     assert.equal(parsedSarif.runs[0].results.length, 0);
 
+    const cbomT3 = spawnSync(process.execPath, [CLI_PATH, 'cbom', t3File, '-o', cbomOutFile], {
+      encoding: 'utf8',
+    });
+    assert.equal(cbomT3.status, 0);
+    const parsedCbom = JSON.parse(fs.readFileSync(cbomOutFile, 'utf8'));
+    assert.equal(parsedCbom.bomFormat, 'CycloneDX');
+    assert.equal(parsedCbom.specVersion, '1.6');
+    assert.equal(parsedCbom.components.length, 4);
+
     const sarifUnsafe = spawnSync(process.execPath, [CLI_PATH, 'sarif', unsafeFile, '-o', sarifOutFile], {
       encoding: 'utf8',
     });
     assert.equal(sarifUnsafe.status, 1);
     const unsafeSarifDoc = JSON.parse(fs.readFileSync(sarifOutFile, 'utf8'));
-    assert.ok(unsafeSarifDoc.runs[0].results.length >= 7);
+    assert.ok(unsafeSarifDoc.runs[0].results.length >= 9);
 
-    // Warning passport: exit 0 without --strict, exit 1 with --strict
-    const warnDoc = clonePassport((p) => { p.helmet.ballisticStandard = ''; });
+    // Warning passport (re-signed so only EXO-006 warns): exit 0 without --strict, exit 1 with --strict
+    const warnDoc = signExoSafetyPassport(clonePassport((p) => { p.helmet.ballisticStandard = ''; }));
     fs.writeFileSync(warnFile, JSON.stringify(warnDoc, null, 2), 'utf8');
     assert.equal(spawnSync(process.execPath, [CLI_PATH, 'verify', warnFile], { encoding: 'utf8' }).status, 0);
     assert.equal(
@@ -935,18 +958,17 @@ test('45. CLI `example`, `verify`, and `sarif -o` end-to-end exit codes (0, 1, 2
 });
 
 // ===========================================================================
-// 10. Cleanroom, Executable Bin, Zero-Dependency & Malformed Input Invariants
+// 10. Cleanroom, Executable Bin, 1-Dependency Posture & Adversarial Invariants
 // ===========================================================================
 
-test('46. Cleanroom invariant: zero deps, Node >= 20, executable bin, zero leaks, standalone entities', () => {
+test('46. Cleanroom invariant: strict 1-dep (@noble/post-quantum), Node >= 22, executable bin, zero leaks, standalone entities', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg.dependencies, {});
+  assert.deepEqual(pkg.dependencies, { '@noble/post-quantum': '^0.8.0' });
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.type, 'module');
-  assert.equal(pkg.engines.node, '>=20.0.0');
+  assert.equal(pkg.engines.node, '>=22.0.0');
   assert.equal(pkg.bin['syzygy-exo-safety-audit'], 'bin/syzygy-exo-safety-audit.mjs');
 
-  // Verify executable permission bit on CLI binary
   const stat = fs.statSync(CLI_PATH);
   assert.ok((stat.mode & 0o111) !== 0, 'bin/syzygy-exo-safety-audit.mjs must be executable (chmod +x)');
 
@@ -958,6 +980,7 @@ test('46. Cleanroom invariant: zero deps, Node >= 20, executable bin, zero leaks
     'bin/syzygy-exo-safety-audit.mjs',
     'README.md',
     'LICENSE',
+    'NOTICE',
     'SECURITY.md',
     'CONTRIBUTING.md',
     'action.yml',
@@ -994,3 +1017,143 @@ test('47. Malformed, null, primitive, or empty passport inputs fail 36/36 safely
     assert.equal(report.scorePct, 0);
   }
 });
+
+// ===========================================================================
+// 11. Wave 89 Adversarial Cryptographic, Physics & CLI Hardening Suite (48-59)
+// ===========================================================================
+
+test('48. Adversarial EXO-033: forged 128-hex "0".repeat(128) & payload tamper after signing MUST FAIL', () => {
+  const forged = clonePassport((p) => {
+    p.securityAndPqc.dualHashSha512 = '0'.repeat(128);
+    p.securityAndPqc.dualHashSha3_512 = 'f'.repeat(128);
+  });
+  const rForged = verifyExoSafetyPassport(forged, { strict: true });
+  assert.equal(rForged.ok, false);
+  assert.equal(getFinding(rForged, 'EXO-033').status, 'FAIL');
+
+  const tamperedBody = clonePassport((p) => {
+    p.helmet.headSupportedMassKg = 2.04;
+  });
+  const rTamper = verifyExoSafetyPassport(tamperedBody, { strict: true });
+  assert.equal(getFinding(rTamper, 'EXO-033').status, 'FAIL');
+  assert.equal(getFinding(rTamper, 'EXO-035').status, 'FAIL');
+});
+
+test('49. Adversarial EXO-034: missing/truncated real signature hex fails even if integer counters say 4627/29792', () => {
+  const noSigs = clonePassport((p) => {
+    p.securityAndPqc.mlDsa87SignatureBytes = ML_DSA_87_SIGNATURE_BYTES;
+    p.securityAndPqc.slhDsa256sSignatureBytes = SLH_DSA_256S_SIGNATURE_BYTES;
+    delete p.securityAndPqc.mlDsa87SignatureHex;
+    delete p.securityAndPqc.slhDsa256sSignatureHex;
+  });
+  const rep = verifyExoSafetyPassport(noSigs);
+  assert.equal(getFinding(rep, 'EXO-034').status, 'FAIL');
+  assert.equal(getFinding(rep, 'EXO-035').status, 'FAIL');
+});
+
+test('50. Adversarial EXO-035: 1-bit flip in SLH-DSA-SHAKE-256s signature rejected even if pqcSignatureVerified=true', () => {
+  const badSlh = clonePassport((p) => {
+    const b = Buffer.from(p.securityAndPqc.slhDsa256sSignatureHex, 'hex');
+    b[b.length - 1] ^= 0x80;
+    p.securityAndPqc.slhDsa256sSignatureHex = b.toString('hex');
+    p.securityAndPqc.pqcSignatureVerified = true;
+  });
+  const rep = verifyExoSafetyPassport(badSlh);
+  assert.equal(getFinding(rep, 'EXO-034').status, 'PASS');
+  assert.equal(getFinding(rep, 'EXO-035').status, 'FAIL');
+});
+
+test('51. Adversarial EXO-035: trusted public-key pinning blocks attacker self-signed replacement', () => {
+  const legit = createExamplePassport('TIER_2_ASSAULT', 'EU');
+  const pinnedOpts = {
+    strict: true,
+    trustedMlDsa87PublicKeyHex: legit.securityAndPqc.mlDsa87PublicKeyHex,
+    trustedSlhDsa256sPublicKeyHex: legit.securityAndPqc.slhDsa256sPublicKeyHex,
+  };
+  assert.equal(verifyExoSafetyPassport(legit, pinnedOpts).ok, true);
+
+  // Attacker re-signs tampered passport with fresh attacker keypair
+  const attackerPassport = signExoSafetyPassport(clonePassport((p) => { p.passportId = 'FORGED-BY-ATTACKER'; }));
+  assert.equal(getFinding(verifyExoSafetyPassport(attackerPassport, pinnedOpts), 'EXO-035').status, 'FAIL');
+});
+
+test('52. Adversarial EXO-004 physics: 2.5 kg * 9.5 cm = 23.75 kg·cm with 0.0 neck moment FAILS hard', () => {
+  const impossible = clonePassport((p) => {
+    p.helmet.headSupportedMassKg = 2.5;
+    p.helmet.cgOffsetCm = 9.5;
+    p.helmet.staticNeckMomentKgCm = 0.0;
+  });
+  const f = getFinding(verifyExoSafetyPassport(impossible), 'EXO-004');
+  assert.equal(f.status, 'FAIL');
+  assert.match(f.evidence, /Physically impossible/);
+});
+
+test('53. Adversarial EXO-006 ballistic hygiene: torso-only NIJ 0101.07 on helmet shell FAILS', () => {
+  const badHelmetStd = clonePassport((p) => {
+    p.helmet.ballisticStandard = 'NIJ 0101.07 RF3';
+  });
+  const f = getFinding(verifyExoSafetyPassport(badHelmetStd), 'EXO-006');
+  assert.equal(f.status, 'FAIL');
+  assert.match(f.evidence, /torso-only/);
+});
+
+test('54. Adversarial EXO-014 ISO 10218/13482 E-Stop (> 150 ms) & ISO/TS 15066 pinch force (> 140 N) FAIL', () => {
+  assert.equal(
+    getFinding(verifyExoSafetyPassport(clonePassport((p) => { p.biomechanics.emergencyStopTimeMs = 151; })), 'EXO-014').status,
+    'FAIL'
+  );
+  assert.equal(
+    getFinding(verifyExoSafetyPassport(clonePassport((p) => { p.biomechanics.maxPinchForceN = 145; })), 'EXO-014').status,
+    'FAIL'
+  );
+});
+
+test('55. Adversarial EXO-014 inertial braking physics: I*omega/tau = 300 ms vs declared 50 ms FAILS', () => {
+  const impossibleBrake = clonePassport((p) => {
+    p.biomechanics.jointInertiaKgM2 = 0.5;
+    p.biomechanics.maxJointAngularVelRadS = 6.0;
+    p.biomechanics.maxBrakingTorqueNm = 10.0; // min time = 300 ms!
+    p.biomechanics.emergencyStopTimeMs = 50.0;
+  });
+  const f = getFinding(verifyExoSafetyPassport(impossibleBrake), 'EXO-014');
+  assert.equal(f.status, 'FAIL');
+  assert.match(f.evidence, /I\*omega\/tau=300/);
+});
+
+test('56. CycloneDX 1.6 CBOM dynamically reflects verified assets with exact NIST CSOR OIDs (0 fake assets on {})', () => {
+  const valid = createExamplePassport('TIER_2_ASSAULT', 'EU');
+  const cbom = formatCycloneDxCbom(verifyExoSafetyPassport(valid), valid, 'valid.json');
+  assert.equal(cbom.bomFormat, 'CycloneDX');
+  assert.equal(cbom.specVersion, '1.6');
+  const oids = cbom.components.map((c) => c.cryptoProperties.oid);
+  assert.ok(oids.includes('2.16.840.1.101.3.4.2.3'));  // SHA-512
+  assert.ok(oids.includes('2.16.840.1.101.3.4.2.10')); // SHA3-512
+  assert.ok(oids.includes('2.16.840.1.101.3.4.3.19')); // ML-DSA-87
+  assert.ok(oids.includes('2.16.840.1.101.3.4.3.30')); // SLH-DSA-SHAKE-256s
+  for (const comp of cbom.components) {
+    assert.ok(comp.cryptoProperties.algorithmProperties.cryptoFunctions.every((fn) => ['digest', 'sign', 'verify'].includes(fn)));
+  }
+
+  const emptyCbom = formatCycloneDxCbom(verifyExoSafetyPassport({}), {}, 'empty.json');
+  assert.equal(emptyCbom.components.length, 0);
+});
+
+test('57. CLI accepts --quiet, --license, and --crl without exit code 2', () => {
+  const rQuiet = spawnSync(process.execPath, [CLI_PATH, 'selftest', '--quiet'], { encoding: 'utf8' });
+  assert.equal(rQuiet.status, 0);
+  const rLic = spawnSync(process.execPath, [CLI_PATH, 'version', '--license', '/tmp/nonexistent-lic.json', '--crl', '/tmp/nonexistent-crl.json', '--quiet'], { encoding: 'utf8' });
+  assert.equal(rLic.status, 0);
+});
+
+test('58. CLI usage exit 2 does not print misleading "Non-compliant findings detected" CTA', () => {
+  const rBad = spawnSync(process.execPath, [CLI_PATH, '--unknown-flag-xyz'], { encoding: 'utf8' });
+  assert.equal(rBad.status, 2);
+  assert.doesNotMatch(rBad.stderr, /Non-compliant findings detected/);
+});
+
+test('59. Real public-key lengths exported & verified (ML-DSA-87 2592 B, SLH-DSA-SHAKE-256s 64 B)', () => {
+  const p = createExamplePassport('TIER_1_SHADOW', 'EU');
+  assert.equal(Buffer.from(p.securityAndPqc.mlDsa87PublicKeyHex, 'hex').length, ML_DSA_87_PUBLIC_KEY_BYTES);
+  assert.equal(Buffer.from(p.securityAndPqc.slhDsa256sPublicKeyHex, 'hex').length, SLH_DSA_256S_PUBLIC_KEY_BYTES);
+});
+
